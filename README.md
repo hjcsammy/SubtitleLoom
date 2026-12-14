@@ -1,167 +1,256 @@
-# 字幕工坊 · SubtitleStudio
+<div align="center">
 
-把视频/音频变成字幕，在软件里边看边改，再导出 SRT / Word 或直接把字幕烧进视频。全程本地运行，不联网也能识别。
+<img src="docs/icon.png" width="110" alt="SubtitleStudio">
 
-> 作者 [hjcsammy](https://github.com/hjcsammy) · 许可 MIT · 界面支持中文 / English，外观跟随系统深浅色
+<h1>字幕工坊 · SubtitleStudio</h1>
 
-![深色界面](docs/screenshot-dark.png)
+<p><strong>本地把视频变成字幕：边看边改，导出成片</strong></p>
 
-<sub>浅色 / English 主题见 [docs/screenshot-light.png](docs/screenshot-light.png)</sub>
+<p>
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#功能">功能</a> ·
+  <a href="#速度参考">速度</a> ·
+  <a href="#已知限制">已知限制</a> ·
+  <a href="#打包">打包</a> ·
+  <a href="#许可">许可</a>
+</p>
 
-**English** · Turn videos into subtitles locally: faster-whisper (CTranslate2) on CPU/GPU, ffmpeg for audio/ burn-in,
-edit in the built-in player, export SRT/VTT/TXT/DOCX, optional AI proofreading/paragraph drafting via any
-OpenAI-compatible endpoint. UI available in Chinese and English; theme follows the system. MIT licensed.
+<p>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a>
+</p>
 
-## 下载
+<p>
+  <a href="https://github.com/hjcsammy/SubtitleStudio/releases/latest">
+    <img src="https://img.shields.io/badge/Download-v1.1.0-2ea44f?style=for-the-badge" alt="Download">
+  </a>
+  <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT">
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?style=for-the-badge" alt="Windows">
+</p>
 
-[Releases](https://github.com/hjcsammy/SubtitleStudio/releases) 提供打包好的 Windows 便携版
-（解压即用，不含模型；首次运行在应用内下载一个模型即可离线使用）。
+</div>
 
-- 桌面端：`SubtitleStudio.exe`（PyInstaller 打包，自带 WebView2 窗口）
-- 界面：Flask + 原生 HTML/JS（无前端框架，改起来简单）
-- 识别：faster-whisper / CTranslate2（CPU int8，有 CUDA 时自动尝试 GPU）
-- 音视频：ffmpeg（抽音轨、截帧、烧字幕、封装字幕轨）
-- 文档：python-docx（一条字幕一个段落）
+---
 
-## 目录结构
+把视频/音频丢进来，用内置播放器边看边改字幕，最后导出 SRT / VTT / TXT / Word，或者直接把字幕烧进画面。
+识别用 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) / CTranslate2 **全程本地运行**，
+断网也能用；音视频处理用内置的 ffmpeg，不依赖系统环境。
+
+![界面](docs/screenshot-dark.png)
+
+> [!IMPORTANT]
+> **目前只支持 Windows 10/11。** 便携版不带识别模型（每个 0.1~2.9GB，太大），
+> 首次运行在应用内下载一个即可，之后完全离线。
+>
+> 内置 ffmpeg 以 LGPL/GPL 分发，二次分发时请一并保留其许可说明。
+
+## 快速开始
+
+### 只想用
+
+1. **[下载最新版本](https://github.com/hjcsammy/SubtitleStudio/releases/latest)**（约 278 MB 的 zip）
+2. 解压到任意目录（便携版，无需安装，也不必装 Python）
+3. 双击 **`SubtitleStudio.exe`**
+4. 首次运行：右上角「模型」→ 下载一个识别模型（推荐 `large-v3-turbo`，1.6GB；硬盘紧张选 `medium`，1.5GB）
+5. 把视频拖进窗口（或点「打开视频」）→ 「开始识别」
+
+解压后的目录长这样：
 
 ```
-SubtitleStudio/
-├─ app/
-│  ├─ main.py            入口：单实例、拉起引擎进程、开窗口
-│  ├─ server.py          Flask API（SSE 任务流、导出、烧录、AI）
-│  ├─ asr.py             faster-whisper 封装（模型缓存、流式分段、文本规范化）
-│  ├─ media.py           ffmpeg/ffprobe 封装（探测、抽音轨、缩略图、烧录）
-│  ├─ subtitles.py       字幕解析/导出（SRT/VTT/TXT/DOCX/JSON/ASS）
-│  ├─ models_registry.py 模型目录 + 断点续传下载（ModelScope / HuggingFace 自动切换）
-│  ├─ ai.py              OpenAI 兼容接口：校对润色 / 翻译
-│  ├─ config.py          设置持久化（data/settings.json）
-│  ├─ i18n.py            界面文案下发（locales/*.json → /api/text）
-│  ├─ glossary.py        纠错词表（错误=>正确）
-│  ├─ info.py            版本 / 作者 / GitHub / 许可证
-│  ├─ paths.py           运行路径（源码 / 打包两种形态）
-│  └─ static/            index.html · app.js · i18n.js · theme.js · style.css
-├─ app/locales/          界面文案：zh-Hans.json · en.json（加语言只加文件）
-├─ tools/
-│  ├─ make_icon.py       生成 app.ico / favicon.png
-│  └─ smoke.py           HTTP API 冒烟测试
-├─ vendor/               ffmpeg.exe · ffprobe.exe（构建时拷入）
-├─ models/<id>/          faster-whisper 模型（model.bin 等）
-├─ run.py                PyInstaller 入口
-├─ dev.cmd               源码快速启动（免打包，自动建 venv）
-├─ subtitle_studio.spec  打包配置
-├─ build.ps1             一键构建 dist/SubtitleStudio
-└─ README.txt            给最终用户看的说明（随包分发）
+SubtitleStudio\
+  SubtitleStudio.exe    <- 双击这个
+  README.txt            <- 给最终用户的说明
+  _internal\            <- 运行时和依赖，别删
+  data\                 <- 首次运行自动生成：设置、日志、临时文件
+  models\               <- 模型目录（下载后出现在这里）
 ```
 
-## 开发运行
+`data\settings.json` 里存着所有设置**和 AI Key**，分享程序目录前记得清掉。
+
+### 从源码运行
+
+需要 Python 3.10+：
 
 ```powershell
-# 1) 虚拟环境
 python -m venv .venv
 .venv\Scripts\python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple `
-    flask faster-whisper python-docx pywebview pyinstaller requests pillow waitress
-
-# 2) ffmpeg 放到 vendor/
-copy <ffmpeg-bin>\ffmpeg.exe vendor\
-copy <ffmpeg-bin>\ffprobe.exe vendor\
-
-# 3) 启动（桌面窗口）
-.venv\Scripts\python run.py
-
-# 或浏览器模式 / 只跑服务
-.venv\Scripts\python run.py --browser
-.venv\Scripts\python run.py --engine --port 8765
+    flask faster-whisper python-docx pywebview requests pillow waitress
+.\dev.cmd            # 首次会自动建 venv、装依赖，然后以源码方式启动
 ```
 
-嫌敲命令麻烦就双击 `dev.cmd`：第一次会自动建 `.venv` 并装依赖，之后直接以源码方式启动；
-参数原样透传给 `run.py`，可以拖视频到它上面，或用命令行指定：
+`dev.cmd` 的参数会原样传给 `run.py`：`--browser` 用默认浏览器打开，`--engine --port 8765` 只跑服务，
+也可以把视频拖到它上面直接打开。ffmpeg 需要放在 `vendor\`（见 [README.txt](README.txt)）。
 
-```powershell
-.\dev.cmd                          # 桌面窗口（另开一个控制台显示日志）
-.\dev.cmd --browser                # 用默认浏览器打开
-.\dev.cmd --engine --port 8765     # 只跑 HTTP 服务，配合 tools\smoke.py
-.\dev.cmd "D:\video.mp4"           # 启动并直接打开这个视频
-```
+## 功能
 
-模型：界面「模型」页下载（默认写进 `models/<id>/`）。也可以在代码里调用
-`models_registry.download("medium", progress_cb)`。
+### 识别
 
-## 打包
+| 项 | 说明 |
+|---|---|
+| 模型 | tiny · base · small · medium · large-v3-turbo · large-v3，可在应用内下载/删除 |
+| 运行位置 | CPU int8 为主；检测到可用 CUDA 会尝试 GPU（见[已知限制](#已知限制)） |
+| 语言 | 中文 / 英语 / 日语 / 韩语 / 粤语 / 自动检测 |
+| 提示词 | 一段背景信息能明显减少同音错字（如“人工智能”被听成“人工只能”） |
+| 纠错词表 | 每行 `错误=>正确`，识别后和 AI 润色后各替换一遍，钉死专有名词、固定写法 |
+| 自动化 | 按标点把 8 秒以上的整段拆成多句 |
 
-```powershell
-.\build.ps1                 # 生成 dist\SubtitleStudio（含 models）
-.\build.ps1 -SkipModels     # 不复制模型
-```
+### 边看边改
 
-产物是便携目录：`SubtitleStudio.exe + _internal + models + README.txt`，可整体拷贝运行。
-`data/` 在首次运行时自动生成（设置、日志、临时文件）。
+- 播放器与字幕列表联动：点时间码跳转、双击改时间、单句循环、0.5×~2× 变速
+- 低置信度高亮、`▲可疑 / 可疑▼` 逐条跳转、含数字 / 过长筛选、全文搜索
+- 拆分长句、合并相邻、整体时间偏移、**单句重识别**（带前后文提示词，只截那一小段音频）
+- 撤销/重做、工程自动保存（视频同名 `.ssub.json`）
 
-## HTTP API（供界面调用，也可外部集成）
+### 导出
+
+| 格式 | 说明 |
+|---|---|
+| SRT / VTT | 标准字幕，可直接给播放器或剪辑软件 |
+| TXT | 纯文本，可带时间码 |
+| Word | 逐条对照；勾选 **AI 段落稿** 则整理成连贯文章（首行缩进两行、1.5 倍行距） |
+| JSON | 工程数据，便于二次处理 |
+
+### AI（可选，任意 OpenAI 兼容接口）
+
+| 功能 | 说明 |
+|---|---|
+| 校对润色 | 一键改同音错字、补标点，可只改选中或全部，改完可撤销 |
+| 翻译 | 译成英/日/韩/繁中，写入译文行做双语字幕 |
+| 段落稿 | 去口头语、按语义分段，导出成一篇稿子 |
+| 接口工具 | 自动获取模型列表、Key 明文核对、连接测试显示真实 URL 与服务端原文 |
+
+兼容 DeepSeek / 通义 / Kimi / 智谱 / Ollama 等；推理模型（如 `deepseek-flash`）会自动放大 token 预算、
+输出被截断时自动拆批重试。Key 只存在本机 `data\settings.json`。
+
+### 合成视频
+
+- **软字幕轨**：只封装字幕，几秒完成，播放器里可开关
+- **烧录**：字体/字号/颜色/描边/位置可调，12 分钟视频约 1/3~1 倍时长（CPU 重编码）
+
+### 界面
+
+简体中文 / English（文案由后端下发，加语言只需加一个 JSON）；深色 / 浅色 / **跟随系统**，
+首帧即生效不闪屏；窗口或浏览器两种模式。
+
+## 速度参考
+
+同一台机器（i7-13700K，int8，16 线程，60 秒音频，空闲状态）：
+
+| 模型 | beam | 耗时 | 实时倍数 | 12 分钟视频约 |
+|---|---|---|---|---|
+| medium | 5 | 33.6s | 1.79× | 6.7 分钟 |
+| medium | 1 | 20.1s | 2.98× | 4.0 分钟 |
+| large-v3-turbo | 5 | 19.0s | 3.16× | 3.8 分钟 |
+| large-v3-turbo | 1 | 15.6s | 3.85× | 3.1 分钟 |
+
+- 把「beam size」从 5 调到 1，约快 1.7 倍，分段数量不变——最划算的开关。
+- 后台有 Unity/浏览器等占 CPU 时，实测会掉到 0.6× 甚至更低，识别时尽量让机器空出来。
+- 准确率不是越大越好：同一段带口音的音频，`medium` 把一个专有名词识别对了，`large-v3-turbo` 反而错；
+  专有名词建议配合「纠错词表」。
+
+## 已知限制
+
+**只测过 Windows 10/11。** 窗口部分用 pywebview + WebView2，跨平台没有验证。
+
+**便携版不含模型。** 模型 0.1~2.9GB，为控制体积不打包，首次运行需要联网下载一次。
+
+**GPU 通路比较脆弱。**
+存在 `nvcuda.dll` 就会尝试 CUDA + float16，但 CUDA 12 版本需要 cuBLAS / cudart DLL 才能真跑；
+Pascal 架构（如 GTX 1060）不支持高效 fp16，会回退到 CPU。也就是说“有显卡”不等于“用上了显卡”，
+大部分机器实际在 CPU 上跑。
+
+**长视频加中文大模型在纯 CPU 上仍然慢。** 12 分钟视频用 `large-v3` + beam 5 可能要十几分钟。
+
+**AI 功能需要自备接口。** 没有 Key 时只能做识别和导出，润色/翻译/段落稿不可用。
+
+## 文档
+
+| 文件 | 内容 |
+|---|---|
+| [README.txt](README.txt) | 给最终用户的说明（随包分发） |
+| [README.en.md](README.en.md) | English README |
+| [LICENSE](LICENSE) | MIT |
+| [docs/](docs) | 界面截图（深色 / 浅色） |
+
+开发调试：`python tools/smoke.py --base http://127.0.0.1:8765 --video 某视频.mp4` 跑一遍接口冒烟。
+
+## HTTP API
+
+界面本身通过本地 HTTP 调用引擎，也可以外部集成：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/state` | 设置、模型列表、ffmpeg 状态、CUDA 探测 |
-| POST | `/api/config` | 保存设置 |
-| POST | `/api/probe` | ffprobe 媒体信息 |
-| GET | `/api/media?path=` | 视频流（支持 Range，供 `<video>` 播放） |
-| GET | `/api/thumb?path=&t=&w=` | 指定时刻缩略图 |
 | POST | `/api/jobs/transcribe` | 开始识别 → 返回 job id |
 | POST | `/api/jobs/retranscribe` | 重识别某一片段（带前后文提示词） |
+| POST | `/api/jobs/ai` · `/api/jobs/compose` | AI 校对/翻译 · 整理成段落稿 |
 | POST | `/api/jobs/burn` | 烧录 / 封装字幕轨 |
-| POST | `/api/jobs/model` | 下载模型 |
-| POST | `/api/jobs/ai` | AI 校对 / 翻译 |
-| POST | `/api/jobs/compose` | 把逐条字幕整理成段落稿（导出 Word/TXT 的「AI 段落稿」用） |
-| POST | `/api/ai/test` | 测 AI 接口连通性（返回模型回复，出错带地址和服务端原文） |
-| POST | `/api/ai/models` | 拉取接口 `/models` 的模型列表（设置里的「获取模型」用） |
-| GET | `/api/text?lang=` | 界面文案包（`{language, languages, strings}`，前端按 key 填 `data-i18n`） |
 | GET | `/api/jobs/<id>/stream` | SSE：`progress` / `segment` / `log` / `done` / `error` |
-| POST | `/api/jobs/<id>/cancel` | 取消任务 |
-| POST | `/api/export` | 导出 srt / vtt / txt / docx / json |
-| POST | `/api/import` | 导入现成 SRT/VTT/ASS/TXT |
-| POST | `/api/project/save` · GET `/api/project/load` | 工程文件（视频同名 `.ssub.json`） |
+| POST | `/api/export` · `/api/import` | 导出（srt/vtt/txt/docx/json）· 导入现成字幕 |
+| GET | `/api/text?lang=` | 界面文案包（i18n） |
 
-## 实现要点
+## 打包
 
-- **UI 与识别彻底分进程**：窗口进程只跑 WebView2；`--engine` 子进程跑 HTTP 服务。
-  这是为了绕开 pythonnet/WebView2 在消息循环期间占着 GIL 导致服务线程卡死的问题。
-- **服务用 waitress** 而不是 Flask 开发服务器：长连接（SSE）+ 视频 Range 请求更稳。
-- **任务模型**：每个长任务一个线程 + 队列，SSE 逐条推送，支持取消。
-- **自动分段**：识别后按标点把 8 秒以上的整段拆成多句（可在设置里关掉）。
-- **术语纠错**：`初始提示词` 里写背景信息能明显压同音错字；`纠错词表`（每行 `错误=>正确`）
-  在识别后和 AI 润色后各替换一遍，用来钉死专有名词、固定写法。
-- **AI 兼容推理模型**：按条数 + 字符数切块，`max_tokens` 随批次放大（推理模型的思考也占输出额度）；
-  遇到 `finish_reason=length` 会把批次拆半重试，返回的 JSON 被截断时也能把完整的条目救回来。
-- **界面文案（i18n）**：`app/locales/<code>.json` 是唯一来源（点号 key + `@name`/`@short`），
-  后端 `/api/text` 下发，前端只用 `t('key')` 和 `data-i18n` 占位——HTML 里没有硬编码中文。
-  加语言 = 复制一份 JSON 改 `@name`，其余不用动；缺词条会回退到简体中文。
-- **主题**：`theme.js` 管 `data-theme`（`system` / `dark` / `light`），存 localStorage；
-  `index.html` 首帧前有内联脚本先上色，避免闪一下；系统配色变化时自动跟随。
-- **模型下载**：2MB 分块 + 多连接 + 断点续传 + 停滞 120 秒自动换源；源顺序 hf-mirror → ModelScope → HF
-  直连（国内直连 HF 实测 0.35 MB/s，镜像 2 MB/s 以上）。
+```powershell
+.\build.ps1                 # 生成 dist\SubtitleStudio（会带上 models\ 里的模型）
+.\build.ps1 -SkipModels     # 不带模型，发布用这个（约 278 MB 压缩包）
+```
 
-## 已知限制
+产物是便携目录，整体压缩后即可分发：
 
-- 首次启动约 1~3 秒（WebView2 冷启动 + 引擎拉起），之后通常 1~2 秒。
-- Windows 窗口/WebView2 相关代码只测过 Windows 10/11。
-- AI 校对/翻译需要自备 OpenAI 兼容接口，Key 存在本机 `data/settings.json`。
-  设置里「测试连接」会显示**真正请求的 URL 和服务端原始报错**，「获取模型」能列出接口可用的模型名，
-  配置错了先看这两处（401 = Key 无效，404 = base_url 不对，400 = 模型名不对）。
+```
+dist\SubtitleStudio\
+  SubtitleStudio.exe
+  _internal\        <- Python 运行时 + 依赖 + app/static、app/locales
+  README.txt
+  models\           <- 用 -SkipModels 时不带
+```
 
-## 发布前自检
+版本号只改 [app/info.py](app/info.py)（界面「关于」和 `/api/health` 都读它），`README.txt` 同步。
 
-- **别提交本地数据**：`data/`（含 `settings.json` 里的 AI Key）、`models/`、`vendor/*.exe` 都已在 `.gitignore` 里，
-  提交前用 `git status` 确认它们没出现；`settings.json` 不要在任何提交里出现过。
-- **版本号**只在 [app/info.py](app/info.py) 改（界面「关于」和 `/api/health` 都读它），打包说明 `README.txt` 同步。
-- **个人路径**：`tools/smoke.py` 用 `--video` 传参，`build.ps1` 自动找 Python，不需要改本机路径。
-- **回归**：`python tools/smoke.py --video 某视频.mp4` 跑一遍接口，再手动过一遍识别 → AI 润色 → 导出 Word → 合成视频。
-- **许可**：MIT，见 [LICENSE](LICENSE)；第三方依赖及其许可见下方。
+## 源码结构
 
-## 第三方组件
+```
+app/
+  main.py            入口：单实例、拉起引擎进程、开窗口、拖拽
+  server.py          Flask API（SSE 任务流、导出、烧录、AI）
+  asr.py             faster-whisper 封装（模型缓存、流式分段、文本规范化）
+  media.py           ffmpeg/ffprobe（探测、抽音轨、截帧、烧录）
+  subtitles.py       字幕解析/导出（SRT/VTT/TXT/DOCX/JSON/ASS）
+  models_registry.py 模型目录 + 断点续传下载（hf-mirror / ModelScope 自动切源）
+  ai.py              OpenAI 兼容接口：润色 / 翻译 / 段落稿
+  i18n.py            界面文案下发（locales/*.json → /api/text）
+  glossary.py        纠错词表
+  info.py            版本 / GitHub / 许可证
+  config.py          设置持久化（data/settings.json）
+  paths.py           运行路径（源码 / 打包两种形态）
+  static/            index.html · app.js · i18n.js · theme.js · style.css
+  locales/           zh-Hans.json · en.json
+tools/
+  smoke.py           HTTP 冒烟测试
+  make_icon.py       生成图标
+dev.cmd              源码快速启动
+build.ps1            一键打包
+```
+
+## 技术栈
 
 | 组件 | 用途 | 许可 |
 |---|---|---|
-| faster-whisper / CTranslate2 | 语音识别推理 | MIT / MIT |
+| faster-whisper · CTranslate2 | 语音识别推理 | MIT |
 | Whisper 模型权重 | 识别模型 | MIT |
-| FFmpeg（vendor 内） | 抽音轨 / 烧字幕 / 截帧 | LGPL/GPL（分发时请附带其许可与源码获取方式） |
-| Flask · waitress · python-docx · pywebview | 服务与界面 | BSD / ZPL / MIT / BSD |
+| FFmpeg（内置） | 抽音轨 / 截帧 / 烧字幕 | LGPL / GPL |
+| Flask · waitress | 本地 HTTP 与 SSE | BSD / ZPL |
+| pywebview · pythonnet | 桌面窗口（WebView2） | BSD / MIT |
+| python-docx | Word 导出 | MIT |
+
+## 许可
+
+**MIT**，详见 [LICENSE](LICENSE)。第三方组件许可见上表；内置 ffmpeg 为 LGPL/GPL，
+再分发时请附带其许可与源码获取方式。
+
+## 致谢
+
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) 与 [CTranslate2](https://github.com/OpenNMT/CTranslate2) — 识别引擎
+- [OpenAI Whisper](https://github.com/openai/whisper) — 模型与算法
+- [FFmpeg](https://ffmpeg.org/) — 音视频处理
+- [pywebview](https://github.com/r0x0r/pywebview) — 桌面窗口

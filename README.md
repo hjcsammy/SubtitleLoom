@@ -24,7 +24,7 @@
     <img src="https://img.shields.io/badge/Download-v1.1.0-2ea44f?style=for-the-badge" alt="Download">
   </a>
   <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT">
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?style=for-the-badge" alt="Windows">
+  <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=for-the-badge" alt="Windows">
 </p>
 
 </div>

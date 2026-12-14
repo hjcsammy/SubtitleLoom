@@ -1,4 +1,4 @@
-﻿# Build script: produce a portable dist\SubtitleStudio folder
+# Build script: produce a portable dist\SubtitleStudio folder
 param(
     [string]$OutDir = "dist",
     [switch]$SkipModels
@@ -11,9 +11,18 @@ Set-Location $root
 $py = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path $py)) {
     Write-Host "creating venv..."
-    & "C:\Users\jxqy-037\AppData\Local\Programs\Python\Python310\python.exe" -m venv .venv
+    $launcher = Get-Command py -ErrorAction SilentlyContinue
+    if ($launcher) { & py -3 -m venv .venv } else { & python -m venv .venv }
+    if (-not (Test-Path $py)) { throw "python not found; install Python 3.10+ and add it to PATH" }
     & $py -m pip install -q -i https://pypi.tuna.tsinghua.edu.cn/simple --upgrade pip
     & $py -m pip install -q -i https://pypi.tuna.tsinghua.edu.cn/simple flask faster-whisper python-docx pywebview pyinstaller requests pillow waitress
+}
+
+# 虚拟环境可能是 dev.cmd 建的（不含 pyinstaller），这里兜一层
+$pyi = Join-Path $root ".venv\Scripts\pyinstaller.exe"
+if (-not (Test-Path $pyi)) {
+    Write-Host "installing pyinstaller..."
+    & $py -m pip install -q -i https://pypi.tuna.tsinghua.edu.cn/simple pyinstaller
 }
 
 Write-Host "generating icon..."
@@ -42,4 +51,3 @@ if (-not $SkipModels) {
 
 Copy-Item (Join-Path $root "README.txt") $appDir -Force
 Write-Host ("done: " + $appDir)
-

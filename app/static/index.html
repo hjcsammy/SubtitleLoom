@@ -6,50 +6,61 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/style.css">
+<script>
+/* 首帧前定主题，避免「先白后黑」；主题逻辑见 theme.js */
+(function () {
+  var mode = 'system';
+  try { mode = localStorage.getItem('ssub.theme') || 'system'; } catch (e) {}
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  var effective = mode === 'light' ? 'light' : (mode === 'dark' ? 'dark' : (dark ? 'dark' : 'light'));
+  document.documentElement.dataset.theme = effective;
+  document.documentElement.style.colorScheme = effective;
+})();
+</script>
 </head>
 <body>
 
 <header>
-  <div class="brand"><span class="dot"></span>字幕工坊<span>SubtitleStudio</span></div>
-  <button id="btnOpen">打开视频</button>
-  <button id="btnImportSub" title="导入已有的 SRT/VTT 字幕">导入字幕</button>
-  <div id="videoPath" title="拖入视频文件，或点击「打开视频」">未选择文件</div>
+  <div class="brand"><span class="dot"></span><span data-i18n="app.name">字幕工坊</span><span data-i18n="app.nameEn">SubtitleStudio</span></div>
+  <button id="btnOpen" data-i18n="top.openVideo">打开视频</button>
+  <button id="btnImportSub" data-i18n="top.importSub" data-i18n-title="top.importSubTip" title="导入已有的 SRT/VTT 字幕">导入字幕</button>
+  <div id="videoPath" data-i18n="top.noFile" data-i18n-title="top.noFileTip" title="拖入视频文件，或点击「打开视频」">未选择文件</div>
   <div class="spacer"></div>
-  <label>模型<select id="selModel" title="识别模型"></select></label>
-  <label>语言<select id="selLang">
-    <option value="auto">自动</option>
-    <option value="zh">中文</option>
-    <option value="en">英语</option>
-    <option value="ja">日语</option>
-    <option value="ko">韩语</option>
-    <option value="yue">粤语</option>
+  <label><span data-i18n="top.model">模型</span><select id="selModel" data-i18n-title="top.modelTip" title="识别模型"></select></label>
+  <label><span data-i18n="top.language">语言</span><select id="selLang">
+    <option value="auto" data-i18n="lang.auto">自动</option>
+    <option value="zh" data-i18n="lang.zh">中文</option>
+    <option value="en" data-i18n="lang.en">英语</option>
+    <option value="ja" data-i18n="lang.ja">日语</option>
+    <option value="ko" data-i18n="lang.ko">韩语</option>
+    <option value="yue" data-i18n="lang.yue">粤语</option>
   </select></label>
-  <button id="btnASR" class="primary">开始识别</button>
-  <button id="btnModels">模型</button>
-  <button id="btnAI">AI 助手</button>
-  <button id="btnSettings">设置</button>
+  <button id="btnASR" class="primary" data-i18n="top.start">开始识别</button>
+  <button id="btnModels" data-i18n="top.models">模型</button>
+  <button id="btnAI" data-i18n="top.ai">AI 助手</button>
+  <button id="btnSettings" data-i18n="top.settings">设置</button>
 </header>
 
 <main>
   <section class="left">
     <div class="player" id="player">
       <div class="empty" id="playerEmpty">
-        <b>把视频拖进来，或点左上角「打开视频」</b>
-        支持 mp4 / mkv / mov / avi / flv / wmv / ts / webm / 音频文件<br>
-        识别完成后可以在这里边看边改字幕
+        <b data-i18n="empty.title">把视频拖进来，或点左上角「打开视频」</b>
+        <span data-i18n="empty.support">支持 mp4 / mkv / mov / avi / flv / wmv / ts / webm / 音频文件</span><br>
+        <span data-i18n="empty.hint">识别完成后可以在这里边看边改字幕</span>
       </div>
       <video id="video" style="display:none" preload="metadata"></video>
       <div class="overlay" id="overlay" style="display:none;bottom:36px"><span id="capText"></span></div>
     </div>
 
     <div class="playbar">
-      <button id="btnPlay" title="播放/暂停 (空格)">▶</button>
-      <button id="btnPrev" title="上一句 (↑)">⏮</button>
-      <button id="btnNext" title="下一句 (↓)">⏭</button>
-      <button id="btnLoop" title="单句循环" class="sm">🔁</button>
+      <button id="btnPlay" data-i18n-title="play.title" title="播放/暂停 (空格)">▶</button>
+      <button id="btnPrev" data-i18n-title="play.prev" title="上一句 (↑)">⏮</button>
+      <button id="btnNext" data-i18n-title="play.next" title="下一句 (↓)">⏭</button>
+      <button id="btnLoop" class="sm" data-i18n-title="play.loop" title="单句循环">🔁</button>
       <span class="time" id="timeLabel">00:00:00 / 00:00:00</span>
       <input type="range" id="seek" min="0" max="1000" value="0">
-      <select id="selSpeed" title="播放速度" style="padding:3px 6px">
+      <select id="selSpeed" data-i18n-title="play.speed" title="播放速度" style="padding:3px 6px">
         <option value="0.5">0.5×</option>
         <option value="0.75">0.75×</option>
         <option value="1" selected>1×</option>
@@ -60,34 +71,35 @@
     </div>
 
     <div class="statgrid">
-      <div class="stat"><b id="stCount">0</b><span>字幕条数</span></div>
-      <div class="stat"><b id="stChars">0</b><span>总字数</span></div>
-      <div class="stat"><b id="stLow">0</b><span>低置信度</span></div>
-      <div class="stat"><b id="stDur">0:00</b><span>时长</span></div>
+      <div class="stat"><b id="stCount">0</b><span data-i18n="stats.cues">字幕条数</span></div>
+      <div class="stat"><b id="stChars">0</b><span data-i18n="stats.chars">总字数</span></div>
+      <div class="stat"><b id="stLow">0</b><span data-i18n="stats.low">低置信度</span></div>
+      <div class="stat"><b id="stDur">0:00</b><span data-i18n="stats.duration">时长</span></div>
     </div>
   </section>
 
   <section class="right">
     <div class="list-toolbar">
       <div class="tb-row">
-        <input type="text" id="search" placeholder="搜索字幕内容…">
-        <button class="chip on" data-filter="all">全部</button>
-        <button class="chip" data-filter="low">低置信度</button>
-        <button class="chip" data-filter="num">含数字</button>
-        <button class="chip" data-filter="long">过长</button>
+        <input type="text" id="search" data-i18n-placeholder="list.search" placeholder="搜索字幕内容…">
+        <button class="chip on" data-filter="all" data-i18n="list.all">全部</button>
+        <button class="chip" data-filter="low" data-i18n="list.low">低置信度</button>
+        <button class="chip" data-filter="num" data-i18n="list.num">含数字</button>
+        <button class="chip" data-filter="long" data-i18n="list.long">过长</button>
         <span class="grow" style="flex:1"></span>
         <span class="hint" id="tbCount"></span>
       </div>
       <div class="tb-row">
-        <button id="btnPrevLow" class="sm" title="跳到上一处低置信度">▲ 可疑</button>
-        <button id="btnNextLow" class="sm" title="跳到下一处低置信度">可疑 ▼</button>
-        <button id="btnSplit" class="sm" title="按标点拆分过长字幕">拆分长句</button>
-        <button id="btnMerge" class="sm" title="合并选中的相邻字幕">合并</button>
-        <button id="btnRedo" class="sm" title="把选中的这几句重新识别一遍">重识别选中</button>
-        <button id="btnShift" class="sm" title="整体时间偏移">时间偏移</button>
+        <button id="btnPrevLow" class="sm" data-i18n="list.prevLow" data-i18n-title="list.prevLowTip" title="跳到上一处低置信度">▲ 可疑</button>
+        <button id="btnNextLow" class="sm" data-i18n="list.nextLow" data-i18n-title="list.nextLowTip" title="跳到下一处低置信度">可疑 ▼</button>
+        <button id="btnSplit" class="sm" data-i18n="list.split" data-i18n-title="list.splitTip" title="按标点拆分过长字幕">拆分长句</button>
+        <button id="btnMerge" class="sm" data-i18n="list.merge" data-i18n-title="list.mergeTip" title="合并选中的相邻字幕">合并</button>
+        <button id="btnRedo" class="sm" data-i18n="list.redo" data-i18n-title="list.redoTip" title="把选中的这几句重新识别一遍">重识别选中</button>
+        <button id="btnAiPolish" class="sm ai" data-i18n="list.polish" data-i18n-title="list.polishTip" title="用 AI 修正同音错字、补全标点">✦ AI 润色</button>
+        <button id="btnShift" class="sm" data-i18n="list.shift" data-i18n-title="list.shiftTip" title="整体时间偏移">时间偏移</button>
         <span class="grow" style="flex:1"></span>
-        <button id="btnExport" class="sm">导出</button>
-        <button id="btnBurn" class="sm primary">合成视频</button>
+        <button id="btnExport" class="sm" data-i18n="list.export">导出</button>
+        <button id="btnBurn" class="sm primary" data-i18n="list.burn">合成视频</button>
       </div>
     </div>
     <div class="cues" id="cues"></div>
@@ -95,25 +107,25 @@
 </main>
 
 <div class="statusbar">
-  <span class="pill" id="sbModel">模型 -</span>
-  <span class="pill" id="sbFfmpeg">ffmpeg -</span>
-  <span id="sbMsg">就绪</span>
+  <span class="pill" id="sbModel"></span>
+  <span class="pill" id="sbFfmpeg"></span>
+  <span id="sbMsg" data-i18n="footer.ready">就绪</span>
   <span class="grow"></span>
-  <span id="sbSave">未保存</span>
+  <span id="sbSave" data-i18n="footer.unsaved">未保存</span>
 </div>
 
 <!-- 任务进度 -->
 <div class="modal-mask" id="mJob">
   <div class="modal" style="width:560px">
-    <h3 id="jobTitle">处理中…</h3>
+    <h3 id="jobTitle" data-i18n="job.title">处理中…</h3>
     <div class="body">
       <div class="progress"><div id="jobBar"></div></div>
-      <div class="hint" id="jobText" style="margin-top:8px">准备中…</div>
+      <div class="hint" id="jobText" style="margin-top:8px" data-i18n="job.preparing">准备中…</div>
       <div class="log" id="jobLog"></div>
     </div>
     <div class="foot">
-      <button id="jobClose" disabled>关闭</button>
-      <button id="jobCancel" class="danger">取消</button>
+      <button id="jobClose" disabled data-i18n="job.close">关闭</button>
+      <button id="jobCancel" class="danger" data-i18n="job.cancel">取消</button>
     </div>
   </div>
 </div>
@@ -121,88 +133,122 @@
 <!-- 设置 -->
 <div class="modal-mask" id="mSettings">
   <div class="modal" style="width:700px">
-    <h3>设置</h3>
+    <h3 data-i18n="settings.title">设置</h3>
     <div class="tabs" id="setTabs">
-      <button data-tab="asr" class="on">识别</button>
-      <button data-tab="burn">合成视频</button>
-      <button data-tab="docx">Word 导出</button>
-      <button data-tab="ai">AI 接口</button>
-      <button data-tab="about">关于</button>
+      <button data-tab="general" data-i18n="settings.tab.general">通用</button>
+      <button data-tab="asr" class="on" data-i18n="settings.tab.asr">识别</button>
+      <button data-tab="burn" data-i18n="settings.tab.burn">合成视频</button>
+      <button data-tab="docx" data-i18n="settings.tab.docx">Word 导出</button>
+      <button data-tab="ai" data-i18n="settings.tab.ai">AI 接口</button>
+      <button data-tab="about" data-i18n="settings.tab.about">关于</button>
     </div>
     <div class="body">
+      <div class="tab-pane" data-pane="general" style="display:none">
+        <div class="field"><label data-i18n="settings.general.language">界面语言</label><select id="cfgLangUI"></select></div>
+        <div class="field"><label data-i18n="settings.general.theme">外观</label><select id="cfgTheme">
+          <option value="system" data-i18n="theme.system">跟随系统</option>
+          <option value="dark" data-i18n="theme.dark">深色</option>
+          <option value="light" data-i18n="theme.light">浅色</option>
+        </select></div>
+        <div class="hint" data-i18n="settings.general.hint">外观默认跟随系统深浅色；界面语言只换文本，识别语言在「识别」页单独设置。</div>
+      </div>
+
       <div class="tab-pane" data-pane="asr">
-        <div class="field"><label>默认模型</label><select id="cfgModel"></select></div>
-        <div class="field"><label>默认语言</label><select id="cfgLang">
-          <option value="auto">自动检测</option><option value="zh">中文</option><option value="en">英语</option>
-          <option value="ja">日语</option><option value="ko">韩语</option><option value="yue">粤语</option>
+        <div class="field"><label data-i18n="settings.asr.model">默认模型</label><select id="cfgModel"></select></div>
+        <div class="field"><label data-i18n="settings.asr.language">默认语言</label><select id="cfgLang">
+          <option value="auto" data-i18n="lang.auto">自动检测</option>
+          <option value="zh" data-i18n="lang.zh">中文</option>
+          <option value="en" data-i18n="lang.en">英语</option>
+          <option value="ja" data-i18n="lang.ja">日语</option>
+          <option value="ko" data-i18n="lang.ko">韩语</option>
+          <option value="yue" data-i18n="lang.yue">粤语</option>
         </select></div>
-        <div class="field"><label>计算精度</label><select id="cfgCompute">
-          <option value="int8">int8（最快，推荐 CPU）</option>
+        <div class="field"><label data-i18n="settings.asr.compute">计算精度</label><select id="cfgCompute">
+          <option value="int8" data-i18n="settings.asr.computeInt8">int8（最快，推荐 CPU）</option>
           <option value="int8_float32">int8_float32</option>
-          <option value="float32">float32（最准，最慢）</option>
+          <option value="float32" data-i18n="settings.asr.computeFloat32">float32（最准，最慢）</option>
         </select></div>
-        <div class="field"><label>CPU 线程</label><input type="number" id="cfgThreads" min="0" max="64" step="1">
-          <span class="hint">0 = 自动</span></div>
-        <div class="field"><label>beam size</label><input type="number" id="cfgBeam" min="1" max="10" step="1"></div>
-        <div class="field"><label>VAD 断句</label><input type="checkbox" id="cfgVad"></div>
-        <div class="field"><label>自动拆分长句</label><input type="checkbox" id="cfgSplit">
-          <span class="hint">把 8 秒以上的整段按标点拆成多句，更好读</span></div>
-        <div class="field"><label>上下文衔接</label><input type="checkbox" id="cfgCond">
-          <span class="hint">开启更连贯，偶尔可能重复；关闭更稳定</span></div>
-        <div class="field" style="align-items:flex-start"><label>初始提示词</label>
+        <div class="field"><label data-i18n="settings.asr.threads">CPU 线程</label><input type="number" id="cfgThreads" min="0" max="64" step="1">
+          <span class="hint" data-i18n="settings.asr.threadsAuto">0 = 自动</span></div>
+        <div class="field"><label data-i18n="settings.asr.beam">beam size</label><input type="number" id="cfgBeam" min="1" max="10" step="1"></div>
+        <div class="field"><label data-i18n="settings.asr.vad">VAD 断句</label><input type="checkbox" id="cfgVad"></div>
+        <div class="field"><label data-i18n="settings.asr.split">自动拆分长句</label><input type="checkbox" id="cfgSplit">
+          <span class="hint" data-i18n="settings.asr.splitHint">把 8 秒以上的整段按标点拆成多句，更好读</span></div>
+        <div class="field"><label data-i18n="settings.asr.cond">上下文衔接</label><input type="checkbox" id="cfgCond">
+          <span class="hint" data-i18n="settings.asr.condHint">开启更连贯，偶尔可能重复；关闭更稳定</span></div>
+        <div class="field" style="align-items:flex-start"><label data-i18n="settings.asr.prompt">初始提示词</label>
           <textarea id="cfgPrompt" rows="3" style="flex:1"></textarea></div>
-        <div class="hint">提示词里写上视频里的专业术语，能显著减少同音错字。</div>
+        <div class="hint" data-i18n="settings.asr.promptHint">写成一句自然的话，把背景信息和专有名词带进去；别堆成词表，模型可能把提示词本身抄进字幕。</div>
+        <div class="field" style="align-items:flex-start"><label data-i18n="settings.asr.glossary">纠错词表</label>
+          <textarea id="cfgGlossary" rows="3" style="flex:1" spellcheck="false"
+            data-i18n-placeholder="settings.asr.glossaryPlaceholder"
+            placeholder="每行一条：错误=>正确"></textarea></div>
+        <div class="hint" data-i18n="settings.asr.glossaryHint">识别完和 AI 润色完都会按这张表做包含替换，用来钉死专有名词、固定写法。</div>
       </div>
 
       <div class="tab-pane" data-pane="burn" style="display:none">
         <div class="row">
-          <div class="field grow"><label>字体</label><input type="text" id="cbFont"></div>
-          <div class="field" style="width:120px"><label style="width:44px">字号</label><input type="number" id="cbSize" min="8" max="90"></div>
+          <div class="field grow"><label data-i18n="settings.burn.font">字体</label><input type="text" id="cbFont"></div>
+          <div class="field" style="width:120px"><label style="width:44px" data-i18n="settings.burn.size">字号</label><input type="number" id="cbSize" min="8" max="90"></div>
         </div>
         <div class="row">
-          <div class="field grow"><label>文字颜色</label><input type="color" id="cbColor" style="width:52px;height:30px;padding:2px"></div>
-          <div class="field grow"><label>描边颜色</label><input type="color" id="cbOutlineColor" style="width:52px;height:30px;padding:2px"></div>
-          <div class="field" style="width:120px"><label style="width:44px">描边</label><input type="number" id="cbOutline" min="0" max="8" step="0.5"></div>
+          <div class="field grow"><label data-i18n="settings.burn.color">文字颜色</label><input type="color" id="cbColor" style="width:52px;height:30px;padding:2px"></div>
+          <div class="field grow"><label data-i18n="settings.burn.outlineColor">描边颜色</label><input type="color" id="cbOutlineColor" style="width:52px;height:30px;padding:2px"></div>
+          <div class="field" style="width:120px"><label style="width:44px" data-i18n="settings.burn.outline">描边</label><input type="number" id="cbOutline" min="0" max="8" step="0.5"></div>
         </div>
         <div class="row">
-          <div class="field"><label>底部距离</label><input type="number" id="cbMargin" min="0" max="400"></div>
-          <div class="field"><label>位置</label><select id="cbAlign">
-            <option value="2">底部居中</option><option value="5">右上</option><option value="8">顶部居中</option>
+          <div class="field"><label data-i18n="settings.burn.margin">底部距离</label><input type="number" id="cbMargin" min="0" max="400"></div>
+          <div class="field"><label data-i18n="settings.burn.align">位置</label><select id="cbAlign">
+            <option value="2" data-i18n="settings.burn.alignBottom">底部居中</option>
+            <option value="5" data-i18n="settings.burn.alignRight">右上</option>
+            <option value="8" data-i18n="settings.burn.alignTop">顶部居中</option>
           </select></div>
         </div>
-        <div class="field"><label>加粗</label><input type="checkbox" id="cbBold"></div>
+        <div class="field"><label data-i18n="settings.burn.bold">加粗</label><input type="checkbox" id="cbBold"></div>
         <div class="row">
-          <div class="field"><label>CRF 画质</label><input type="number" id="cbCrf" min="0" max="40"></div>
-          <div class="field"><label>编码速度</label><select id="cbPreset">
+          <div class="field"><label data-i18n="settings.burn.crf">CRF 画质</label><input type="number" id="cbCrf" min="0" max="40"></div>
+          <div class="field"><label data-i18n="settings.burn.preset">编码速度</label><select id="cbPreset">
             <option>ultrafast</option><option>veryfast</option><option>faster</option><option>medium</option><option>slow</option>
           </select></div>
         </div>
-        <div class="field"><label>内嵌字幕轨</label><input type="checkbox" id="cbSoft">
-          <span class="hint">勾选=只封装字幕轨（秒出，可开关）；不勾=烧录进画面</span></div>
+        <div class="field"><label data-i18n="settings.burn.soft">内嵌字幕轨</label><input type="checkbox" id="cbSoft">
+          <span class="hint" data-i18n="settings.burn.softHint">勾选=只封装字幕轨（秒出，可开关）；不勾=烧录进画面</span></div>
       </div>
 
       <div class="tab-pane" data-pane="docx" style="display:none">
-        <div class="field"><label>文档标题</label><input type="text" id="dxTitle" placeholder="留空则不生成标题"></div>
+        <div class="field"><label data-i18n="settings.docx.title">文档标题</label><input type="text" id="dxTitle" data-i18n-placeholder="settings.docx.titlePlaceholder" placeholder="留空则不生成标题"></div>
         <div class="row">
-          <div class="field grow"><label>字体</label><input type="text" id="dxFont"></div>
-          <div class="field" style="width:120px"><label style="width:44px">字号</label><input type="number" id="dxSize" min="6" max="48"></div>
+          <div class="field grow"><label data-i18n="settings.docx.font">字体</label><input type="text" id="dxFont"></div>
+          <div class="field" style="width:120px"><label style="width:44px" data-i18n="settings.docx.size">字号</label><input type="number" id="dxSize" min="6" max="48"></div>
         </div>
-        <div class="field"><label>行距</label><input type="number" id="dxSpacing" step="0.1" min="1" max="3"></div>
-        <div class="field"><label>包含时间码</label><input type="checkbox" id="dxTime"></div>
-        <div class="field"><label>双语（原文+译文）</label><input type="checkbox" id="dxBilingual"></div>
-        <div class="hint">每条字幕生成一个段落，和字幕内容一一对应。</div>
+        <div class="field"><label data-i18n="settings.docx.spacing">行距</label><input type="number" id="dxSpacing" step="0.1" min="1" max="3"></div>
+        <div class="field"><label data-i18n="settings.docx.time">包含时间码</label><input type="checkbox" id="dxTime"></div>
+        <div class="field"><label data-i18n="settings.docx.bilingual">双语（原文+译文）</label><input type="checkbox" id="dxBilingual"></div>
+        <div class="hint" data-i18n="settings.docx.hint">每条字幕生成一个段落，和字幕内容一一对应。</div>
       </div>
 
       <div class="tab-pane" data-pane="ai" style="display:none">
-        <div class="field"><label>接口地址</label><input type="text" id="aiBase" placeholder="https://api.deepseek.com/v1"></div>
-        <div class="field"><label>API Key</label><input type="password" id="aiKey" placeholder="sk-..."></div>
-        <div class="field"><label>模型名</label><input type="text" id="aiModel" placeholder="deepseek-chat"></div>
-        <div class="field"><label>温度</label><input type="number" id="aiTemp" min="0" max="2" step="0.1"></div>
-        <div class="row"><button id="btnAiTest" class="sm">测试连接</button><span class="hint" id="aiTestMsg"></span></div>
+        <div class="field"><label data-i18n="settings.ai.base">接口地址</label><input type="text" id="aiBase" placeholder="https://api.deepseek.com/v1"></div>
+        <div class="field"><label data-i18n="settings.ai.key">API Key</label>
+          <input type="password" id="aiKey" placeholder="sk-..." spellcheck="false" autocomplete="off">
+          <button class="sm eye" id="btnAiKeyEye" data-i18n-title="settings.ai.keyEye" title="显示 / 隐藏 Key">👁</button>
+        </div>
+        <div class="field" style="margin-bottom:6px"><label></label>
+          <span class="hint" id="aiKeyHint"></span></div>
+        <div class="field"><label data-i18n="settings.ai.model">模型名</label>
+          <input type="text" id="aiModel" placeholder="deepseek-chat" list="aiModelList" spellcheck="false">
+          <button class="sm" id="btnAiModels" data-i18n="settings.ai.models" data-i18n-title="settings.ai.modelsTip" title="向接口的 /models 拉取可用模型列表">获取模型</button>
+        </div>
+        <datalist id="aiModelList"></datalist>
+        <div class="field" style="margin-bottom:6px"><label></label>
+          <span class="hint" id="aiModelsMsg" data-i18n="settings.ai.modelsHint">点「获取模型」可以直接从接口拉列表（需要地址和 Key 都填对）。</span></div>
+        <div class="field"><label data-i18n="settings.ai.temp">温度</label><input type="number" id="aiTemp" min="0" max="2" step="0.1"></div>
+        <div class="row"><button id="btnAiTest" class="sm" data-i18n="settings.ai.test">测试连接</button><span class="hint" id="aiTestMsg"></span></div>
         <div class="hint" style="margin-top:10px">
-          兼容 OpenAI 格式（DeepSeek / 通义 / Kimi / 智谱 / Ollama 等）。<br>
-          用途：一键修正同音错字、补标点；或把字幕翻译成英文做双语字幕。<br>
-          Key 只保存在本机 <code>data/settings.json</code>。
+          <div data-i18n="settings.ai.hint1">兼容 OpenAI 格式（DeepSeek / 通义 / Kimi / 智谱 / Ollama 等）。</div>
+          <div data-i18n="settings.ai.hint2">DeepSeek 官方：地址 https://api.deepseek.com，模型名 deepseek-flash。</div>
+          <div data-i18n="settings.ai.hint3">用途：一键修正同音错字、补标点；或把字幕翻译成英文做双语字幕。</div>
+          <div data-i18n="settings.ai.hint4">Key 只保存在本机 data/settings.json。</div>
         </div>
       </div>
 
@@ -211,8 +257,8 @@
       </div>
     </div>
     <div class="foot">
-      <button id="setCancel">取消</button>
-      <button id="setSave" class="primary">保存</button>
+      <button id="setCancel" data-i18n="settings.cancel">取消</button>
+      <button id="setSave" class="primary" data-i18n="settings.save">保存</button>
     </div>
   </div>
 </div>
@@ -220,35 +266,37 @@
 <!-- 模型管理 -->
 <div class="modal-mask" id="mModels">
   <div class="modal" style="width:660px">
-    <h3>识别模型</h3>
+    <h3 data-i18n="models.title">识别模型</h3>
     <div class="body" id="modelList"></div>
-    <div class="foot"><button id="modelsClose">关闭</button></div>
+    <div class="foot"><button id="modelsClose" data-i18n="models.close">关闭</button></div>
   </div>
 </div>
 
 <!-- 导出 -->
 <div class="modal-mask" id="mExport">
   <div class="modal" style="width:520px">
-    <h3>导出字幕</h3>
+    <h3 data-i18n="export.title">导出字幕</h3>
     <div class="body">
-      <div class="field"><label>格式</label><select id="exFormat">
-        <option value="srt">SRT 字幕（.srt）</option>
-        <option value="vtt">WebVTT（.vtt）</option>
-        <option value="txt">纯文本（.txt）</option>
-        <option value="docx">Word 文档（.docx，段落式）</option>
-        <option value="json">JSON 工程数据</option>
+      <div class="field"><label data-i18n="export.format">格式</label><select id="exFormat">
+        <option value="srt" data-i18n="export.fmt.srt">SRT 字幕（.srt）</option>
+        <option value="vtt" data-i18n="export.fmt.vtt">WebVTT（.vtt）</option>
+        <option value="txt" data-i18n="export.fmt.txt">纯文本（.txt）</option>
+        <option value="docx" data-i18n="export.fmt.docx">Word 文档（.docx，段落式）</option>
+        <option value="json" data-i18n="export.fmt.json">JSON 工程数据</option>
       </select></div>
-      <div class="field"><label>输出目录</label><input type="text" id="exDir"><button class="sm" id="exPickDir">选择</button></div>
-      <div class="field"><label>文件名</label><input type="text" id="exName"></div>
-      <div class="field"><label>双语输出</label><input type="checkbox" id="exBilingual">
-        <span class="hint">需要先做 AI 翻译</span></div>
-      <div class="field"><label>含时间码</label><input type="checkbox" id="exTime"></div>
+      <div class="field"><label data-i18n="export.dir">输出目录</label><input type="text" id="exDir"><button class="sm" id="exPickDir" data-i18n="export.choose">选择</button></div>
+      <div class="field"><label data-i18n="export.name">文件名</label><input type="text" id="exName"></div>
+      <div class="field"><label data-i18n="export.bilingual">双语输出</label><input type="checkbox" id="exBilingual">
+        <span class="hint" data-i18n="export.bilingualHint">需要先做 AI 翻译</span></div>
+      <div class="field"><label data-i18n="export.time">含时间码</label><input type="checkbox" id="exTime"></div>
+      <div class="field"><label data-i18n="export.compose">AI 段落稿</label><input type="checkbox" id="exCompose">
+        <span class="hint" data-i18n="export.composeHint">去口头语、按语义分段，导出一篇连贯的稿子（仅 Word / TXT）</span></div>
       <div class="hint" id="exPreview"></div>
     </div>
     <div class="foot">
-      <button id="exCancel">取消</button>
-      <button id="exGo" class="primary">导出</button>
-      <button id="exGoOpen">导出并打开</button>
+      <button id="exCancel" data-i18n="export.cancel">取消</button>
+      <button id="exGo" class="primary" data-i18n="export.go">导出</button>
+      <button id="exGoOpen" data-i18n="export.goOpen">导出并打开</button>
     </div>
   </div>
 </div>
@@ -256,24 +304,24 @@
 <!-- 合成 -->
 <div class="modal-mask" id="mBurn">
   <div class="modal" style="width:600px">
-    <h3>合成视频（字幕烧录）</h3>
+    <h3 data-i18n="burn.title">合成视频（字幕烧录）</h3>
     <div class="body">
-      <div class="field"><label>输出文件</label><input type="text" id="bnOut"><button class="sm" id="bnPick">选择</button></div>
+      <div class="field"><label data-i18n="burn.out">输出文件</label><input type="text" id="bnOut"><button class="sm" id="bnPick" data-i18n="burn.choose">选择</button></div>
       <div class="row">
-        <div class="field grow"><label>颜色</label><input type="color" id="bnColor" style="width:52px;height:30px;padding:2px"></div>
-        <div class="field" style="width:110px"><label style="width:40px">字号</label><input type="number" id="bnSize" min="8" max="90"></div>
-        <div class="field" style="width:130px"><label style="width:60px">描边</label><input type="number" id="bnOutline" min="0" max="8" step="0.5"></div>
+        <div class="field grow"><label data-i18n="burn.color">颜色</label><input type="color" id="bnColor" style="width:52px;height:30px;padding:2px"></div>
+        <div class="field" style="width:110px"><label style="width:40px" data-i18n="burn.size">字号</label><input type="number" id="bnSize" min="8" max="90"></div>
+        <div class="field" style="width:130px"><label style="width:60px" data-i18n="burn.outline">描边</label><input type="number" id="bnOutline" min="0" max="8" step="0.5"></div>
       </div>
       <div class="row">
-        <div class="field"><label>底部距离</label><input type="number" id="bnMargin" min="0" max="400"></div>
-        <div class="field"><label>双语</label><input type="checkbox" id="bnBilingual"></div>
-        <div class="field"><label>只封装字幕轨</label><input type="checkbox" id="bnSoft"></div>
+        <div class="field"><label data-i18n="burn.margin">底部距离</label><input type="number" id="bnMargin" min="0" max="400"></div>
+        <div class="field"><label data-i18n="burn.bilingual">双语</label><input type="checkbox" id="bnBilingual"></div>
+        <div class="field"><label data-i18n="burn.soft">只封装字幕轨</label><input type="checkbox" id="bnSoft"></div>
       </div>
-      <div class="hint">烧录会用 CPU 重编码，12 分钟视频大约需要视频时长的 1/3~1 倍时间。只封装字幕轨则几秒完成。</div>
+      <div class="hint" data-i18n="burn.hint">烧录会用 CPU 重编码，12 分钟视频大约需要视频时长的 1/3~1 倍时间。只封装字幕轨则几秒完成。</div>
     </div>
     <div class="foot">
-      <button id="bnCancel">取消</button>
-      <button id="bnGo" class="primary">开始合成</button>
+      <button id="bnCancel" data-i18n="burn.cancel">取消</button>
+      <button id="bnGo" class="primary" data-i18n="burn.go">开始合成</button>
     </div>
   </div>
 </div>
@@ -281,28 +329,28 @@
 <!-- AI -->
 <div class="modal-mask" id="mAI">
   <div class="modal" style="width:560px">
-    <h3>AI 助手</h3>
+    <h3 data-i18n="ai.title">AI 助手</h3>
     <div class="body">
-      <div class="field"><label>动作</label><select id="aiMode">
-        <option value="polish">校对润色（改同音错字、补标点）</option>
-        <option value="translate">翻译成另一种语言（双语字幕）</option>
+      <div class="field"><label data-i18n="ai.mode">动作</label><select id="aiMode">
+        <option value="polish" data-i18n="ai.mode.polish">校对润色（改同音错字、补标点）</option>
+        <option value="translate" data-i18n="ai.mode.translate">翻译成另一种语言（双语字幕）</option>
       </select></div>
-      <div class="field" id="aiTargetRow" style="display:none"><label>目标语言</label>
+      <div class="field" id="aiTargetRow" style="display:none"><label data-i18n="ai.target">目标语言</label>
         <select id="aiTarget"><option>English</option><option>日本語</option><option>한국어</option><option>繁體中文</option></select></div>
-      <div class="field"><label>处理范围</label><select id="aiScope">
-        <option value="all">全部字幕</option>
-        <option value="sel">仅选中</option>
-        <option value="cur">仅当前一句</option>
+      <div class="field"><label data-i18n="ai.scope">处理范围</label><select id="aiScope">
+        <option value="all" data-i18n="ai.scope.all">全部字幕</option>
+        <option value="sel" data-i18n="ai.scope.sel">仅选中</option>
+        <option value="cur" data-i18n="ai.scope.cur">仅当前一句</option>
       </select></div>
-      <div class="field"><label>写回位置</label><select id="aiWrite">
-        <option value="text">覆盖原文</option>
-        <option value="text2">写入译文行（保留原文）</option>
+      <div class="field"><label data-i18n="ai.write">写回位置</label><select id="aiWrite">
+        <option value="text" data-i18n="ai.write.text">覆盖原文</option>
+        <option value="text2" data-i18n="ai.write.text2">写入译文行（保留原文）</option>
       </select></div>
-      <div class="hint" id="aiStatus">未配置接口时，请先到「设置 → AI 接口」填写。</div>
+      <div class="hint" id="aiStatus" data-i18n="ai.status">未配置接口时，请先到「设置 → AI 接口」填写。</div>
     </div>
     <div class="foot">
-      <button id="aiCancel">取消</button>
-      <button id="aiGo" class="primary">开始</button>
+      <button id="aiCancel" data-i18n="ai.cancel">取消</button>
+      <button id="aiGo" class="primary" data-i18n="ai.go">开始</button>
     </div>
   </div>
 </div>
@@ -310,6 +358,8 @@
 <div class="thumb-pop" id="thumbPop"><img id="thumbImg" alt=""></div>
 <div class="toast-wrap" id="toasts"></div>
 
+<script src="/static/theme.js"></script>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

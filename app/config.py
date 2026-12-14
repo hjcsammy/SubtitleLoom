@@ -15,7 +15,9 @@ DEFAULTS = {
     "auto_split_sec": 8.0,
     "vad": True,
     "condition_on_previous_text": True,
+    # 留空即可；填一段视频里的背景信息/专有名词能显著减少同音错字（示例见 README）
     "initial_prompt": "",
+    "glossary": "",             # 纠错词表，每行 错误=>正确，识别后自动替换
     "output_dir": "",           # default: next to the video
     "burn": {
         "font": "Microsoft YaHei",
@@ -44,7 +46,7 @@ DEFAULTS = {
         "api_key": "",
         "model": "deepseek-chat",
         "temperature": 0.2,
-        "batch_size": 40,
+        "batch_size": 20,     # 推理模型要给思考留 token，批次别开太大
     },
     "ui": {
         "last_video": "",
@@ -54,7 +56,6 @@ DEFAULTS = {
 }
 
 _lock = threading.Lock()
-
 
 def _merge(base: dict, override: dict) -> dict:
     out = dict(base)
@@ -71,7 +72,8 @@ def load() -> dict:
         if os.path.isfile(paths.CONFIG_PATH):
             try:
                 with open(paths.CONFIG_PATH, "r", encoding="utf-8") as f:
-                    return _merge(DEFAULTS, json.load(f))
+                    cfg = _merge(DEFAULTS, json.load(f))
+                return cfg
             except Exception:
                 pass
         return json.loads(json.dumps(DEFAULTS))

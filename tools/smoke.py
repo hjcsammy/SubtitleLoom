@@ -1,11 +1,19 @@
-"""Smoke test for the SubtitleStudio HTTP API (dev server on :8765)."""
+"""Smoke test for the SubtitleStudio HTTP API.
+
+Start an engine first, then:
+
+    python tools/smoke.py --base http://127.0.0.1:8765 --video path/to/video.mp4
+"""
+import argparse
 import json
+import os
 import sys
+import tempfile
 import time
 import urllib.request
 
 BASE = "http://127.0.0.1:8765"
-VIDEO = r"E:\Desktop\20261212.mp4"
+VIDEO = ""
 
 
 def post(path, payload):
@@ -36,23 +44,35 @@ def sse(job_id, on_event, timeout=1800):
 
 
 def main():
-    which = sys.argv[1] if len(sys.argv) > 1 else "all"
+    global BASE, VIDEO
+    ap = argparse.ArgumentParser(description="SubtitleStudio API smoke test")
+    ap.add_argument("which", nargs="?", default="all", choices=["all", "asr", "burn"])
+    ap.add_argument("--base", default=BASE, help="engine base url")
+    ap.add_argument("--video", default="", help="local media file for probe/asr/burn")
+    args = ap.parse_args()
+    which, BASE, VIDEO = args.which, args.base.rstrip("/"), args.video
 
     st = get("/api/state")
     print("state ok, models:", [(m["id"], m["installed"]) for m in st["models"]])
 
+    if not VIDEO:
+        print("no --video given, skip probe/asr/burn")
+        VIDEO = ""
     info = post("/api/probe", {"path": VIDEO})
-    print("probe:", info["info"]["duration"], info["info"]["width"], "x", info["info"]["height"])
+    if info.get("ok"):
+        print("probe:", info["info"]["duration"], info["info"]["width"], "x", info["info"]["height"])
+    else:
+        print("probe failed:", info.get("error"))
 
     cues = [
         {"start": 1.5, "end": 4.2, "text": "这是一段用于测试的字幕，", "conf": -0.2},
         {"start": 4.2, "end": 8.0, "text": "这是第二段测试字幕。", "conf": -0.3,
          "text2": "This is a test subtitle."},
     ]
-    r = post("/api/export", {"cues": cues, "format": "srt", "path": r"D:\MySelfFile\Github\SubtitleStudio\data\temp\t.srt"})
+    tmp = tempfile.mkdtemp(prefix="ssub_smoke_")
+    r = post("/api/export", {"cues": cues, "format": "srt", "path": os.path.join(tmp, "t.srt")})
     print("srt export:", r)
-    r = post("/api/export", {"cues": cues, "format": "docx",
-                             "path": r"D:\MySelfFile\Github\SubtitleStudio\data\temp\t.docx",
+    r = post("/api/export", {"cues": cues, "format": "docx", "path": os.path.join(tmp, "t.docx"),
                              "options": {"title": "测试标题", "font": "微软雅黑", "size": 12,
                                          "bilingual": True, "with_time": True}})
     print("docx export:", r)
@@ -87,7 +107,7 @@ def main():
             print("cues:", len(cs), "first:", cs[0] if cs else None)
 
     if which in ("all", "burn"):
-        out = r"D:\MySelfFile\Github\SubtitleStudio\data\temp\burn_test.mp4"
+        out = os.path.join(tmp, "burn_test.mp4")
         r = post("/api/jobs/burn", {"path": VIDEO, "out": out, "cues": cues,
                                     "style": {"font": "Microsoft YaHei", "size": 22}})
         print("burn job:", r)

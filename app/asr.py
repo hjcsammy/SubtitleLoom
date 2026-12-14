@@ -3,7 +3,7 @@ import os
 import re
 import threading
 
-from . import paths
+from . import glossary, paths
 
 _MODELS = {}
 _LOCK = threading.Lock()
@@ -120,11 +120,12 @@ def transcribe(audio_path: str, opts: dict, on_segment=None, cancel: threading.E
         kwargs["initial_prompt"] = prompt
 
     segments, info = model.transcribe(audio_path, **kwargs)
+    fixes = glossary.rules()
     cues = []
     for seg in segments:
         if cancel is not None and cancel.is_set():
             break
-        text = normalize_text(seg.text)
+        text = glossary.apply(normalize_text(seg.text), fixes)
         if not text:
             continue
         cue = {

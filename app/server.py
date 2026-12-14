@@ -11,7 +11,7 @@ import uuid
 from flask import Flask, Response, abort, jsonify, request, send_file, stream_with_context
 
 from . import ai as ai_mod
-from . import asr, config, media, models_registry, paths, subtitles
+from . import asr, config, glossary, i18n, info as app_info, media, models_registry, paths, subtitles
 
 app = Flask(__name__, static_folder=paths.STATIC_DIR, static_url_path="/static")
 app.config["JSON_AS_ASCII"] = False
@@ -91,7 +91,13 @@ def _sse(job: Job):
 
 @app.get("/api/health")
 def health():
-    return jsonify({"ok": True, "time": time.time(), "version": "1.0.0"})
+    return jsonify({"ok": True, "time": time.time(), "version": app_info.VERSION})
+
+
+@app.get("/api/text")
+def api_text():
+    """UI string pack (RipPatch-style: backend ships the strings, frontend fills data-i18n slots)."""
+    return jsonify(i18n.payload(request.args.get("lang")))
 
 
 @app.get("/api/state")
@@ -114,6 +120,7 @@ def state():
         "data_dir": paths.DATA_DIR,
         "models_dir": paths.MODELS_DIR,
         "frozen": paths.FROZEN,
+        "app": app_info.as_dict(),
     })
 
 
@@ -320,10 +327,16 @@ def _retranscribe_worker(job: Job, video: str, start: float, end: float, opts: d
         o["vad"] = False
         job.progress(0.2, "重新识别…")
         res = asr.transcribe(wav, o, cancel=job.cancel)
-        cues = res["cues"]
-        for c in cues:
+        span = e - s
+        cues = []
+        for c in res["cues"]:
+            # 兜底：万一抽出来的音频比要的片段长，超出的句子直接丢掉，
+            # 免得重识别一句却把后面几十秒的台词全塞进来
+            if c["start"] > span + 0.5:
+                continue
             c["start"] = round(c["start"] + s, 3)
-            c["end"] = round(c["end"] + s, 3)
+            c["end"] = round(min(c["end"], span) + s, 3)
+            cues.append(c)
         text = "".join(c["text"] for c in cues).strip()
         job.done(text=text, cues=cues, start=s, end=e)
     except Exception as e:
@@ -458,8 +471,11 @@ def _ai_worker(job: Job, cues: list, cfg: dict, mode: str, target: str, start: i
         result = ai_mod.process(
             cues, cfg, mode=mode, target_lang=target, start_index=start, end_index=end,
             progress=lambda p, n, t: job.progress(p, f"AI 处理中 {n}/{t}"),
+            on_warn=lambda msg: job.log(msg, "warn"),
+            context=config.load().get("initial_prompt") or "",
         )
-        job.done(items={str(k): v for k, v in result.items()})
+        fixes = glossary.rules()
+        job.done(items={str(k): glossary.apply(v, fixes) for k, v in result.items()})
     except Exception as e:
         job.error(str(e))
 
@@ -478,11 +494,51 @@ def start_ai():
     return jsonify({"ok": True, "job": job.id})
 
 
+def _compose_worker(job: Job, cues: list, cfg: dict):
+    try:
+        paras = ai_mod.compose(
+            cues, cfg,
+            progress=lambda p, n, t: job.progress(max(0.02, p * 0.98), f"AI 整理中… {n}/{t} 段"),
+            on_warn=lambda msg: job.log(msg, "warn"),
+            context=config.load().get("initial_prompt") or "",
+        )
+        fixes = glossary.rules()
+        paras = [glossary.apply(p, fixes) for p in paras]
+        if not paras:
+            raise RuntimeError("AI 没有返回内容")
+        job.done(paragraphs=paras, text="\n\n".join(paras), chars=sum(len(p) for p in paras))
+    except Exception as e:
+        job.error(str(e))
+
+
+@app.post("/api/jobs/compose")
+def start_compose():
+    """把逐条字幕整理成文章式段落稿（供 Word/TXT 导出用）。"""
+    data = request.get_json(force=True) or {}
+    cues = data.get("cues") or []
+    if not cues:
+        return jsonify({"ok": False, "error": "没有字幕"}), 400
+    cfg = {**config.load().get("ai", {}), **(data.get("ai") or {})}
+    job = _start(_compose_worker, cues, cfg, kind="compose")
+    return jsonify({"ok": True, "job": job.id})
+
+
 @app.post("/api/ai/test")
 def ai_test():
     cfg = {**config.load().get("ai", {}), **(request.get_json(force=True) or {}).get("ai", {})}
     try:
         return jsonify({"ok": True, "reply": ai_mod.test(cfg)})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/ai/models")
+def ai_models():
+    """List the model ids the configured endpoint offers (GET /models)."""
+    cfg = {**config.load().get("ai", {}), **(request.get_json(force=True) or {}).get("ai", {})}
+    try:
+        models = ai_mod.list_models(cfg)
+        return jsonify({"ok": True, "models": models, "url": ai_mod.models_url(cfg)})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 

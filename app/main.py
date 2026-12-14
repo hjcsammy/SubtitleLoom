@@ -1,5 +1,6 @@
 """Entry point: start the local server and open the desktop window."""
 import argparse
+import json
 import logging
 import os
 import socket
@@ -105,15 +106,23 @@ def spawn_engine(port: int) -> subprocess.Popen | None:
 
 
 class Bridge:
-    """Exposed to JS as window.pywebview.api.*"""
+    """Exposed to JS as window.pywebview.api.*
+
+    pywebview 6 walks every *public* attribute of the js_api object to build the JS bridge
+    (webview.util.inject_pywebview -> get_functions) and recurses into anything non-callable.
+    Keeping the Window here as a public `window` attribute made it crawl into the native
+    WinForms object graph (window.native.AccessibilityObject.Bounds.Empty.Empty...) until
+    RecursionError, which blocked the UI thread and left the window "未响应".
+    Names starting with "_" are skipped by that walk, so keep the handle private.
+    """
 
     def __init__(self):
-        self.window = None
+        self._window = None
 
     def open_video(self):
         import webview
 
-        res = self.window.create_file_dialog(
+        res = self._window.create_file_dialog(
             webview.OPEN_DIALOG,
             allow_multiple=False,
             file_types=(
@@ -126,7 +135,7 @@ class Bridge:
     def open_subtitle(self):
         import webview
 
-        res = self.window.create_file_dialog(
+        res = self._window.create_file_dialog(
             webview.OPEN_DIALOG,
             allow_multiple=False,
             file_types=("字幕文件 (*.srt;*.vtt;*.ass;*.ssa;*.txt;*.json)", "所有文件 (*.*)"),
@@ -136,7 +145,7 @@ class Bridge:
     def save_as(self, ext="srt", name="", directory=""):
         import webview
 
-        res = self.window.create_file_dialog(
+        res = self._window.create_file_dialog(
             webview.SAVE_DIALOG,
             directory=directory or "",
             save_filename=name or f"subtitle.{ext}",
@@ -149,7 +158,7 @@ class Bridge:
     def pick_dir(self, directory=""):
         import webview
 
-        res = self.window.create_file_dialog(webview.FOLDER_DIALOG, directory=directory or "")
+        res = self._window.create_file_dialog(webview.FOLDER_DIALOG, directory=directory or "")
         if not res:
             return ""
         return res if isinstance(res, str) else res[0]
@@ -169,9 +178,44 @@ class Bridge:
         return True
 
 
+def _drop_path(event) -> str:
+    """Pick the first dropped local file path out of a pywebview drop event.
+
+    WebView2 does not expose a path on File objects. pywebview only fills in
+    `pywebviewFullPath` for drop events bound through its DOM API
+    (see FilesDropped handling in webview/platforms/edgechromium.py).
+    """
+    files = ((event or {}).get("dataTransfer") or {}).get("files") or []
+    for item in files:
+        path = item.get("pywebviewFullPath") if isinstance(item, dict) else None
+        if path:
+            return str(path)
+    return ""
+
+
+def bind_drop(window, log) -> None:
+    def on_drop(event):
+        try:
+            path = _drop_path(event)
+            if path:
+                log.info("dropped file: %s", path)
+                window.evaluate_js(f"window.ssOpenPath && window.ssOpenPath({json.dumps(path)})")
+        except Exception:
+            log.exception("drop handling failed")
+
+    window.dom.body.events.drop += on_drop
+    try:
+        from webview.dom import _dnd_state
+
+        log.info("window drop handler bound (listeners=%s)", _dnd_state.get("num_listeners"))
+    except Exception:
+        log.info("window drop handler bound")
+
+
 def run(port: int | None = None, use_window: bool = True, initial: str = ""):
     _setup_logging()
     log = logging.getLogger("subtitle-studio")
+    t_start = time.time()
 
     env_port = int(os.environ.get("SSUB_PORT") or 0)
     port = port or env_port or _free_port()
@@ -188,6 +232,8 @@ def run(port: int | None = None, use_window: bool = True, initial: str = ""):
         if engine is None:
             log.warning("engine process failed to start, falling back to in-process server")
             use_window = False
+        else:
+            log.info("startup: engine ready in %.1fs", time.time() - t_start)
 
     if not use_window:
         threading.Thread(
@@ -217,11 +263,36 @@ def run(port: int | None = None, use_window: bool = True, initial: str = ""):
                     height=860,
                     min_size=(980, 600),
                 )
-                bridge.window = win
-                try:
-                    win.maximize()
-                except Exception:
-                    pass
+                log.info("startup: window object created in %.1fs", time.time() - t_start)
+                bridge._window = win
+                bound = []
+
+                def _on_loaded():
+                    log.info("startup: page loaded in %.1fs", time.time() - t_start)
+                    if bound:
+                        return
+                    bound.append(True)
+                    try:
+                        bind_drop(win, log)
+                    except Exception:
+                        log.exception("binding drop handler failed (drag&drop disabled)")
+
+                def _on_shown():
+                    log.info("startup: window shown in %.1fs", time.time() - t_start)
+                    # 不能在 Shown 事件里直接最大化（WinForms 会把它变成最小化），
+                    # 也别在 webview.start() 之前调：pywebview 会阻塞等 shown 事件最多 20 秒。
+                    def later():
+                        time.sleep(0.4)
+                        try:
+                            win.maximize()
+                        except Exception:
+                            log.exception("maximize failed")
+
+                    threading.Thread(target=later, daemon=True).start()
+
+                win.events.shown += _on_shown
+                win.events.loaded += _on_loaded
+                log.info("startup: entering webview.start()")
                 webview.start(icon=icon if os.path.isfile(icon) else None)
                 return
             except Exception:
@@ -278,5 +349,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-

@@ -15,6 +15,23 @@
 
 * { box-sizing: border-box; }
 
+/* 切主题时临时挂上，让颜色平滑过渡；平时不挂，避免无谓的重绘 */
+:root.is-theme-switching,
+:root.is-theme-switching body,
+:root.is-theme-switching header,
+:root.is-theme-switching .modal,
+:root.is-theme-switching .playbar,
+:root.is-theme-switching .stat,
+:root.is-theme-switching .cue,
+:root.is-theme-switching .statusbar,
+:root.is-theme-switching .toast,
+:root.is-theme-switching button,
+:root.is-theme-switching input,
+:root.is-theme-switching select,
+:root.is-theme-switching textarea {
+  transition: background-color .22s ease, border-color .22s ease, color .22s ease;
+}
+
 html, body {
   height: 100%;
   margin: 0;
@@ -44,9 +61,11 @@ button:hover { background: #232a35; border-color: #38404d; }
 button:active { transform: translateY(1px); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button.primary {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  border: none;
+  /* 纯色兜底 + 渐变叠加：WebView2 偶尔不画渐变，只剩透明底会把白字吞掉 */
+  background-color: var(--accent);
+  background-image: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: #fff;
+  border: none;
   font-weight: 600;
 }
 button.primary:hover { filter: brightness(1.08); }
@@ -54,6 +73,9 @@ button.ghost { background: transparent; }
 button.on { background: #1d2a3d; border-color: #2f4a6b; color: #cfe3ff; }
 button.danger { color: var(--bad); border-color: #4a2626; }
 button.sm { padding: 3px 8px; font-size: 12px; border-radius: 7px; }
+button.eye { flex: none; padding: 4px 8px; font-size: 13px; line-height: 1; }
+button.ai { color: #cbb8ff; border-color: #3d3260; background: #1b1730; }
+button.ai:hover { background: #241d40; border-color: #55468c; color: #e2d8ff; }
 
 select, input[type=text], input[type=password], input[type=number], textarea {
   background: #10141a;
@@ -132,7 +154,7 @@ main {
   flex: 1 1 0;
   min-height: 0;
 }
-.player video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.player video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
 .player .empty {
   color: var(--dim);
   text-align: center;
@@ -153,6 +175,7 @@ main {
 .overlay span {
   text-align: center;
   font-weight: 700;
+  color: #fff;                 /* 字幕永远压在画面/黑边上，用白色 + 描边才读得清 */
   line-height: 1.35;
   white-space: pre-wrap;
   text-shadow:
@@ -203,7 +226,7 @@ main {
   padding: 9px 12px;
   border-bottom: 1px solid var(--line);
 }
-.tb-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tb-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; row-gap: 6px; }
 .tb-row input[type=text] { width: 190px; min-width: 90px; }
 .chip {
   padding: 4px 9px;
@@ -312,7 +335,13 @@ main {
 .hint code { background: #0d1117; padding: 1px 5px; border-radius: 4px; }
 
 .progress { height: 8px; background: #0d1117; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
-.progress > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .2s; }
+.progress > div {
+  height: 100%;
+  width: 0%;
+  background-color: var(--accent);
+  background-image: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width .2s;
+}
 .log {
   margin-top: 10px;
   background: #0b0e13;
@@ -347,6 +376,9 @@ main {
   border: 1px solid #2c3a4d;
   border-left: 3px solid var(--accent);
   padding: 9px 13px;
+  max-width: 460px;
+  white-space: pre-wrap;
+  word-break: break-word;
   border-radius: 8px;
   box-shadow: 0 10px 30px #0008;
   animation: in .18s ease;
@@ -373,3 +405,57 @@ main {
 ::-webkit-scrollbar-thumb { background: #2a323e; border-radius: 8px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-thumb:hover { background: #3a4553; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ------------------------------------------------------------ 浅色主题
+   app.js 把 data-theme 解析成 light / dark（auto 时跟随系统），
+   这里只覆盖深色底上用死的颜色，深色主题不受影响。 */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --panel-2: #eef1f5;
+  --line: #dce1e8;
+  --text: #1b2330;
+  --dim: #5d6877;
+  --accent: #2f6feb;
+  --accent-2: #6a4cf0;
+  --ok: #12935f;
+  --warn: #b07000;
+  --bad: #cf3b3b;
+}
+:root[data-theme="light"] header { background: linear-gradient(180deg, #ffffff, #f2f5f9); }
+:root[data-theme="light"] .player { background: #e9edf3; box-shadow: inset 0 0 0 1px var(--line); }
+:root[data-theme="light"] .player .empty { color: #5d6877; }
+:root[data-theme="light"] .player .empty b { color: #1b2330; }
+:root[data-theme="light"] .brand .dot { box-shadow: 0 0 10px #2f6feb55; }
+:root[data-theme="light"] button:hover { background: #e6eaf1; border-color: #c9d2de; }
+:root[data-theme="light"] button.on { background: #e3ecfd; border-color: #a9c4f7; color: #1c4fa8; }
+:root[data-theme="light"] button.danger { border-color: #f0c9c9; }
+:root[data-theme="light"] button.ai { color: #5b3fd0; border-color: #cfc4f7; background: #f2efff; }
+:root[data-theme="light"] button.ai:hover { background: #e8e2ff; border-color: #b9a9f5; color: #4527b8; }
+:root[data-theme="light"] select,
+:root[data-theme="light"] input[type=text],
+:root[data-theme="light"] input[type=password],
+:root[data-theme="light"] input[type=number],
+:root[data-theme="light"] textarea { background: #ffffff; }
+:root[data-theme="light"] .chip.on { background: #e3ecfd; border-color: #a9c4f7; color: #1c4fa8; }
+:root[data-theme="light"] .cue:hover { background: #eef2f8; }
+:root[data-theme="light"] .cue.active { background: #e4edfd; border-color: #a9c4f7; }
+:root[data-theme="light"] .cue.sel { background: #eef1f6; border-color: #ccd5e2; }
+:root[data-theme="light"] .cue .time b { color: #42505f; }
+:root[data-theme="light"] .cue .txt:focus { background: #ffffff; }
+:root[data-theme="light"] .cue .txt .t2 { color: #5b6b80; }
+:root[data-theme="light"] .cue .conf { color: #8b97a6; }
+:root[data-theme="light"] .statusbar { background: #eceff4; }
+:root[data-theme="light"] .statusbar .pill { background: #dfe4ec; }
+:root[data-theme="light"] .modal-mask { background: #0b122066; }
+:root[data-theme="light"] .modal { box-shadow: 0 24px 70px #1a233324; }
+:root[data-theme="light"] .hint code,
+:root[data-theme="light"] .progress { background: #eceff4; }
+:root[data-theme="light"] .log { background: #f7f9fc; color: #3d4a59; }
+:root[data-theme="light"] .tag { background: #e7ebf1; color: #4a5666; }
+:root[data-theme="light"] .tag.ok { background: #dcf3e7; color: #0d6b45; }
+:root[data-theme="light"] .tag.miss { background: #fbe0e0; color: #9c2626; }
+:root[data-theme="light"] .toast { background: #ffffff; border-color: #d7dde6; box-shadow: 0 10px 30px #1a233324; }
+:root[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c7d0db; border-color: #f4f6f9; }
+:root[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #b0bccb; }

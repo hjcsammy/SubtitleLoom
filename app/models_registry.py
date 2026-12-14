@@ -1,11 +1,13 @@
-"""Model catalog + resumable parallel downloader (ModelScope primary)."""
+"""Model catalog + resumable parallel downloader (hf-mirror / ModelScope first, HF last)."""
 import json
 import os
 import shutil
 import threading
 import time
 import urllib.parse
-import urllib.request
+
+import requests
+from requests.adapters import HTTPAdapter
 
 from . import paths
 
@@ -13,13 +15,24 @@ MODELSCOPE_API = "https://www.modelscope.cn/api/v1/models/{repo}/repo/files?Revi
 MODELSCOPE_FILE = "https://www.modelscope.cn/api/v1/models/{repo}/repo?Revision=master&FilePath={path}"
 HF_API = "https://huggingface.co/api/models/{repo}/tree/main"
 HF_FILE = "https://huggingface.co/{repo}/resolve/main/{path}"
+# 国内直连 huggingface.co 很慢（实测 0.35 MB/s），镜像 6 倍快；镜像 308 重定向到 HF 的 CDN
+HF_MIRROR = "https://hf-mirror.com"
+HF_MIRROR_API = HF_MIRROR + "/api/models/{repo}/tree/main"
+HF_MIRROR_FILE = HF_MIRROR + "/{repo}/resolve/main/{path}"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SubtitleStudio/1.0"
+
+_session = requests.Session()
+_session.mount("https://", HTTPAdapter(pool_connections=8, pool_maxsize=32))
+_session.mount("http://", HTTPAdapter(pool_connections=8, pool_maxsize=32))
 
 CATALOG = [
     {"id": "tiny", "label": "Tiny · 75MB · 最快，质量一般", "repo": "pengzhendong/faster-whisper-tiny", "hf": "Systran/faster-whisper-tiny", "mb": 72},
     {"id": "base", "label": "Base · 140MB · 快", "repo": "pengzhendong/faster-whisper-base", "hf": "Systran/faster-whisper-base", "mb": 138},
     {"id": "small", "label": "Small · 460MB · 均衡", "repo": "pengzhendong/faster-whisper-small", "hf": "Systran/faster-whisper-small", "mb": 461},
     {"id": "medium", "label": "Medium · 1.5GB · 质量好", "repo": "pengzhendong/faster-whisper-medium", "hf": "Systran/faster-whisper-medium", "mb": 1457},
+    {"id": "large-v3-turbo", "label": "Large-v3 Turbo · 1.6GB · 比 Medium 更快更准（推荐）",
+     "repo": "pengzhendong/faster-whisper-large-v3-turbo",
+     "hf": "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "mb": 1543},
     {"id": "large-v3", "label": "Large-v3 · 2.9GB · 质量最好（推荐）", "repo": "keepitsimple/faster-whisper-large-v3", "hf": "Systran/faster-whisper-large-v3", "mb": 2944},
 ]
 
@@ -53,18 +66,19 @@ def is_installed(mid: str) -> bool:
 
 
 def _fetch_json(url: str, timeout: int = 30):
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+    r = _session.get(url, headers={"User-Agent": UA}, timeout=timeout, allow_redirects=True)
+    r.raise_for_status()
+    return r.json()
 
 
 def _size_of(url: str) -> int:
-    req = urllib.request.Request(url, headers={"Range": "bytes=0-0", "User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        cr = r.headers.get("Content-Range", "")
-        if "/" in cr:
-            return int(cr.split("/")[-1])
-        return int(r.headers.get("Content-Length", "0"))
+    r = _session.get(url, headers={"Range": "bytes=0-0", "User-Agent": UA}, timeout=60,
+                     allow_redirects=True)
+    r.raise_for_status()
+    cr = r.headers.get("Content-Range", "")
+    if "/" in cr:
+        return int(cr.split("/")[-1])
+    return int(r.headers.get("Content-Length", "0"))
 
 
 def _fetch_range(url: str, start: int, end: int, out_path: str, cancel: threading.Event | None, retries: int = 8):
@@ -76,26 +90,35 @@ def _fetch_range(url: str, start: int, end: int, out_path: str, cancel: threadin
             s = start + got
             if s > end:
                 return
-            req = urllib.request.Request(url, headers={"Range": f"bytes={s}-{end}", "User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=300) as r, open(out_path, "ab") as f:
-                while True:
-                    if cancel is not None and cancel.is_set():
-                        raise RuntimeError("cancelled")
-                    chunk = r.read(1 << 20)
-                    if not chunk:
-                        break
-                    f.write(chunk)
+            headers = {"Range": f"bytes={s}-{end}", "User-Agent": UA}
+            with _session.get(url, headers=headers, timeout=300, stream=True,
+                              allow_redirects=True) as r:
+                if r.status_code not in (200, 206):
+                    raise RuntimeError(f"HTTP {r.status_code}")
+                if r.status_code == 200 and s > 0:
+                    # 服务端忽略了 Range：丢掉半截文件，从头重来，别拼接出坏数据
+                    raise RuntimeError("server ignored Range")
+                with open(out_path, "ab") as f:
+                    for chunk in r.iter_content(1 << 20):
+                        if cancel is not None and cancel.is_set():
+                            raise RuntimeError("cancelled")
+                        if chunk:
+                            f.write(chunk)
             if os.path.getsize(out_path) >= end - start + 1:
                 return
-        except RuntimeError:
-            raise
+        except RuntimeError as ex:
+            if str(ex) == "cancelled":
+                raise
+            if "ignored Range" in str(ex) and os.path.exists(out_path):
+                os.remove(out_path)
+            time.sleep(1.5 + attempt * 1.5)
         except Exception:
             time.sleep(1.5 + attempt * 1.5)
     raise RuntimeError(f"下载失败: bytes {start}-{end}")
 
 
-def _hf_plan(repo: str):
-    tree = _fetch_json(HF_API.format(repo=repo))
+def _hf_plan(repo: str, api: str = HF_API, file_tpl: str = HF_FILE):
+    tree = _fetch_json(api.format(repo=repo))
     plan = []
     for item in tree:
         if item.get("type") != "file":
@@ -103,7 +126,7 @@ def _hf_plan(repo: str):
         name = item.get("path", "")
         if not name or name in SKIP or "/" in name:
             continue
-        plan.append((name, HF_FILE.format(repo=repo, path=urllib.parse.quote(name)), int(item.get("size") or 0)))
+        plan.append((name, file_tpl.format(repo=repo, path=urllib.parse.quote(name)), int(item.get("size") or 0)))
     return plan
 
 
@@ -123,18 +146,17 @@ def _ms_plan(repo: str):
 def _fetch_file(url: str, dest: str, size: int, on_bytes, cancel, stall_timeout: float = 90.0):
     """Single-stream download for small files."""
     tmp = dest + ".tmp"
-    last = time.time()
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:
-        while True:
-            if cancel is not None and cancel.is_set():
-                raise RuntimeError("cancelled")
-            b = r.read(1 << 20)
-            if not b:
-                break
-            f.write(b)
-            on_bytes(len(b))
-            last = time.time()
+    with _session.get(url, headers={"User-Agent": UA}, timeout=300, stream=True,
+                      allow_redirects=True) as r:
+        r.raise_for_status()
+        with open(tmp, "wb") as f:
+            for b in r.iter_content(1 << 20):
+                if cancel is not None and cancel.is_set():
+                    raise RuntimeError("cancelled")
+                if not b:
+                    continue
+                f.write(b)
+                on_bytes(len(b))
     if os.path.getsize(tmp) != size:
         os.remove(tmp)
         raise RuntimeError("大小校验失败")
@@ -223,8 +245,12 @@ def download(mid: str, progress, cancel: threading.Event | None = None, workers:
 
     builders = []
     if meta.get("hf"):
+        # 镜像优先：国内直连 huggingface.co 实测只有 0.35 MB/s，镜像能到 2 MB/s 以上
+        builders.append(("HF-Mirror", lambda: _hf_plan(meta["hf"], HF_MIRROR_API, HF_MIRROR_FILE)))
+    if meta.get("repo"):
+        builders.append(("ModelScope", lambda: _ms_plan(meta["repo"])))
+    if meta.get("hf"):
         builders.append(("HuggingFace", lambda: _hf_plan(meta["hf"])))
-    builders.append(("ModelScope", lambda: _ms_plan(meta["repo"])))
 
     errors = []
     for source, builder in builders:

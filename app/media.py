@@ -56,7 +56,13 @@ def extract_wav(video: str, out_wav: str, start: float | None = None, end: float
         cmd += ["-ss", f"{max(0.0, start):.3f}"]
     cmd += ["-i", video]
     if end is not None:
-        cmd += ["-to", f"{max(0.0, end):.3f}"]
+        if start is None:
+            cmd += ["-to", f"{max(0.0, end):.3f}"]
+        else:
+            # -ss 放在 -i 前面是"输入定位"，输出时间戳会从 0 重新计时，
+            # 此时 -to 是按输出时间算的：写 -to 136 会从第 128 秒一直录到第 264 秒。
+            # 要截 start~end 这一段，必须给时长 -t。
+            cmd += ["-t", f"{max(0.05, end - start):.3f}"]
     cmd += ["-vn", "-ac", "1", "-ar", str(sample_rate), "-c:a", "pcm_s16le", out_wav]
     _run(cmd, timeout=600)
     return out_wav

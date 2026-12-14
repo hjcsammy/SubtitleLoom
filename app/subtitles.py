@@ -133,6 +133,23 @@ def to_docx(cues: list, path: str, opts: dict) -> str:
         r.font.size = Pt(size + 4)
         h.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
+    paragraphs = opts.get("paragraphs")
+    if paragraphs:
+        # AI 整理的段落稿：一段一行，首行缩进两字，像正常文稿
+        indent = float(opts.get("first_line_indent") if opts.get("first_line_indent") is not None else 2)
+        for text in paragraphs:
+            text = str(text).strip()
+            if not text:
+                continue
+            p = doc.add_paragraph()
+            p.paragraph_format.first_line_indent = Pt(size * indent)
+            p.paragraph_format.space_after = Pt(8)
+            r = p.add_run(text)
+            r.font.name = font
+            r._element.rPr.rFonts.set(qn("w:eastAsia"), font)
+        doc.save(path)
+        return path
+
     for c in sort_fix([dict(c) for c in cues]):
         p = doc.add_paragraph()
         if with_time:
@@ -168,6 +185,11 @@ def export(cues: list, path: str, fmt: str, opts: dict | None = None) -> str:
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(to_vtt(cues, bilingual))
     elif fmt == "txt":
+        paragraphs = opts.get("paragraphs")
+        if paragraphs:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write("\n\n".join(str(p).strip() for p in paragraphs if str(p).strip()))
+            return path
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(to_txt(cues, bilingual, bool(opts.get("with_time"))))
     elif fmt == "docx":

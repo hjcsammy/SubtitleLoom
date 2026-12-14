@@ -23,6 +23,55 @@ const S = {
   rows: new Map(),
 };
 
+/* ------------------------------------------------------------ 主题 / 语言
+   主题在 theme.js（localStorage + 跟随系统），文案在 i18n.js（后端 /api/text 下发），
+   这里只负责把设置面板的选择同步过去。 */
+
+const LANG_KEY = 'ssub.lang';
+
+function readLang() {
+  try {
+    return localStorage.getItem(LANG_KEY) || 'zh-Hans';
+  } catch {
+    return 'zh-Hans';
+  }
+}
+
+/** 切语言：重新拉文案包，重绘依赖文案的动态区域。 */
+async function switchLanguage(lang) {
+  try { localStorage.setItem(LANG_KEY, lang); } catch { /* 记不住也不影响本次 */ }
+  try {
+    await I18n.load(lang);
+  } catch (e) {
+    console.error('i18n load failed', e);
+    return;
+  }
+  renderLanguageOptions();
+  renderCues();
+  stats();
+  updateExportPreview();
+  if (S.app) renderAbout();
+  if (S.models && S.models.length) renderModels();
+}
+
+/** 语言下拉按后端下发的 languages 生成（加语言只要加 locales/*.json，这里不用动）。 */
+function renderLanguageOptions() {
+  const sel = $('#cfgLangUI');
+  if (!sel) return;
+  const langs = (I18n.languages && I18n.languages.length)
+    ? I18n.languages
+    : [{ code: 'zh-Hans', name: '简体中文' }, { code: 'en', name: 'English' }];
+  sel.innerHTML = '';
+  for (const item of langs) {
+    const o = document.createElement('option');
+    o.value = item.code;
+    o.textContent = item.name || item.code;   // 语言名用各自的写法，不随界面语言翻译
+    o.title = item.code;
+    sel.appendChild(o);
+  }
+  sel.value = I18n.language;
+}
+
 /* ------------------------------------------------------------------ helpers */
 
 function fmt(t, sep = '.') {
@@ -59,7 +108,7 @@ async function api(path, body) {
   };
   const r = await fetch(path, opt);
   let data = null;
-  try { data = await r.json(); } catch (e) { data = { ok: false, error: '服务无响应' }; }
+  try { data = await r.json(); } catch (e) { data = { ok: false, error: t('toast.serverNoResponse') }; }
   if (!r.ok && data && !data.error) data.error = 'HTTP ' + r.status;
   return data;
 }
@@ -117,7 +166,7 @@ function redo() {
 let saveTimer = null;
 function markDirty() {
   S.dirty = true;
-  $('#sbSave').textContent = '未保存';
+  $('#sbSave').textContent = t('footer.unsaved');
   if (S.cfg?.ui?.autosave !== false) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveProject, 1800);
@@ -130,7 +179,7 @@ async function saveProject() {
     path: S.path,
     project: { cues: S.cues, savedAt: Date.now(), model: $('#selModel').value, language: $('#selLang').value, info: S.info },
   });
-  if (r.ok) { S.dirty = false; $('#sbSave').textContent = '已自动保存'; }
+  if (r.ok) { S.dirty = false; $('#sbSave').textContent = t('footer.saved'); }
 }
 
 /* --------------------------------------------------------------- rendering */
@@ -158,7 +207,7 @@ function renderCues() {
     d.className = 'hint';
     d.style.padding = '30px';
     d.style.textAlign = 'center';
-    d.textContent = S.cues.length ? '没有符合筛选条件的字幕' : '还没有字幕。打开视频后点右上角「开始识别」。';
+    d.textContent = S.cues.length ? t('toast.noMatch') : t('toast.emptyList');
     box.appendChild(d);
     return;
   }
@@ -166,7 +215,7 @@ function renderCues() {
   for (const { c, i } of list) frag.appendChild(cueRow(c, i));
   box.appendChild(frag);
   const cnt = $('#tbCount');
-  if (cnt) cnt.textContent = `${list.length} / ${S.cues.length} 条`;
+  if (cnt) cnt.textContent = t('list.count', null, { n: list.length, total: S.cues.length });
   updateActiveRow();
 }
 
@@ -183,7 +232,7 @@ function cueRow(c, i) {
     e.stopPropagation();
     if (cb.checked) S.sel.add(i); else S.sel.delete(i);
     row.classList.toggle('sel', cb.checked);
-    setStatus(`已选中 ${S.sel.size} 条`);
+    setStatus(t('status.selected', null, { n: S.sel.size }));
   });
 
   const time = document.createElement('div');
@@ -193,7 +242,7 @@ function cueRow(c, i) {
   const b2 = document.createElement('span');
   b2.textContent = (c.end - c.start).toFixed(1) + 's';
   time.append(b1, b2);
-  time.title = '点击跳到这一句，双击修改时间码';
+  time.title = t('cue.tipTime');
   time.addEventListener('click', e => { e.stopPropagation(); selectCue(i); });
   time.addEventListener('dblclick', e => { e.stopPropagation(); editTime(row, i); });
   time.addEventListener('mouseenter', e => showThumb(e, c.start));
@@ -219,15 +268,15 @@ function cueRow(c, i) {
   const conf = document.createElement('div');
   conf.className = 'conf';
   conf.textContent = c.conf === undefined || c.conf === null ? '' : Number(c.conf).toFixed(2);
-  conf.title = '置信度（越接近 0 越可靠）';
+  conf.title = t('cue.tipConf');
 
   const acts = document.createElement('div');
   acts.className = 'acts';
   acts.append(
-    miniBtn('▶', '试听这一句', () => playCue(i)),
-    miniBtn('↻', '重新识别这一句', () => redoCue(i)),
-    miniBtn('✂', '从中间拆成两句（按标点自动）', () => splitCue(i)),
-    miniBtn('✕', '删除', () => delCue(i)),
+    miniBtn('▶', t('cue.tipListen'), () => playCue(i)),
+    miniBtn('↻', t('cue.retranscribe'), () => redoCue(i)),
+    miniBtn('✂', t('cue.splitHere'), () => splitCue(i)),
+    miniBtn('✕', t('common.delete'), () => delCue(i)),
   );
 
   row.append(cb, time, txt, conf, acts);
@@ -352,7 +401,7 @@ function bindPlayer() {
   $('#btnLoop').addEventListener('click', e => {
     S.loop = !S.loop;
     e.target.classList.toggle('on', S.loop);
-    toast(S.loop ? '单句循环已开' : '单句循环已关');
+    toast(S.loop ? t('toast.loopOn') : t('toast.loopOff'));
   });
   $('#btnPrev').addEventListener('click', () => stepCue(-1));
   $('#btnNext').addEventListener('click', () => stepCue(1));
@@ -372,7 +421,7 @@ function jumpLow(dir) {
   for (let i = start + dir; i >= 0 && i < S.cues.length; i += dir) {
     if (isLow(S.cues[i])) { selectCue(i); return; }
   }
-  toast(dir > 0 ? '后面没有低置信度的句子了' : '前面没有低置信度的句子了');
+  toast(dir > 0 ? t('toast.noNextLow') : t('toast.noPrevLow'));
 }
 
 /* ------------------------------------------------------------------ editing */
@@ -482,7 +531,7 @@ function splitCue(i) {
   const c = S.cues[i];
   if (!c) return;
   const parts = splitText(c.text || '');
-  if (parts.length < 2) { toast('这一句没有可拆分的位置', 'err'); return; }
+  if (parts.length < 2) { toast(t('toast.splitNoPos'), 'err'); return; }
   snapshot();
   const dur = c.end - c.start;
   const total = parts.reduce((n, p) => n + p.length, 0);
@@ -511,7 +560,7 @@ function splitText(text) {
 
 function mergeSelected() {
   const idx = [...S.sel].sort((a, b) => a - b);
-  if (idx.length < 2) { toast('至少勾选两条相邻字幕', 'err'); return; }
+  if (idx.length < 2) { toast(t('toast.mergeNeedTwo'), 'err'); return; }
   snapshot();
   const first = idx[0], last = idx[idx.length - 1];
   const group = S.cues.slice(first, last + 1);
@@ -559,20 +608,20 @@ async function openSubtitle(path) {
   }
   if (!path) return;
   const r = await api('/api/import', { path });
-  if (!r.ok) { toast('导入失败：' + r.error, 'err'); return; }
-  if (!r.cues || !r.cues.length) { toast('这个文件里没解析到字幕（支持 SRT / VTT / ASS / TXT）', 'err'); return; }
+  if (!r.ok) { toast(t('toast.importFailed', null, { msg: r.error }), 'err'); return; }
+  if (!r.cues || !r.cues.length) { toast(t('toast.noSubInFile'), 'err'); return; }
   snapshot();
   S.cues = r.cues;
   S.sel.clear();
   renderCues(); stats(); markDirty();
-  toast(`已导入 ${r.cues.length} 条字幕`, 'ok');
+  toast(t('toast.imported', null, { n: r.cues.length }), 'ok');
 }
 
 async function openVideo(path) {
   if (!path) return;
-  setStatus('读取媒体信息…');
+  setStatus(t('toast.readingMedia'));
   const r = await api('/api/probe', { path });
-  if (!r.ok) { toast(r.error || '打开失败', 'err'); return; }
+  if (!r.ok) { toast(r.error || t('toast.openFailed'), 'err'); return; }
   S.path = path;
   S.info = r.info;
   $('#videoPath').textContent = path;
@@ -581,7 +630,7 @@ async function openVideo(path) {
   video.style.display = 'block';
   video.src = '/api/media?path=' + encodeURIComponent(path) + '&v=' + Date.now();
   video.load();
-  setStatus(`已打开：${r.info.width}×${r.info.height} · ${fmtShort(r.info.duration)}`);
+  setStatus(t('toast.opened', null, { w: r.info.width, h: r.info.height, dur: fmtShort(r.info.duration) }));
   S.cfg.ui.last_video = path;
   api('/api/config', { ...S.cfg, ui: S.cfg.ui });
 
@@ -592,7 +641,7 @@ async function openVideo(path) {
     if (p.project.model) $('#selModel').value = p.project.model;
     if (p.project.language) $('#selLang').value = p.project.language;
     renderCues(); stats();
-    toast(`已恢复上次的工程：${S.cues.length} 条字幕`, 'ok');
+    toast(t('toast.restored', null, { n: S.cues.length }), 'ok');
   } else {
     S.cues = [];
     renderCues(); stats();
@@ -604,7 +653,7 @@ async function openVideo(path) {
 function openJobModal(title) {
   $('#jobTitle').textContent = title;
   $('#jobBar').style.width = '0%';
-  $('#jobText').textContent = '准备中…';
+  $('#jobText').textContent = t('job.preparing');
   $('#jobLog').textContent = '';
   $('#jobCancel').style.display = '';
   $('#jobCancel').disabled = false;
@@ -622,11 +671,11 @@ function startJob(endpoint, payload, opts = {}) {
   return new Promise(async (resolve, reject) => {
     const r = await api(endpoint, payload);
     if (!r.ok || !r.job) {
-      toast(r.error || '无法启动任务', 'err');
-      reject(new Error(r.error || '无法启动任务'));
+      toast(r.error || t('toast.jobStartFailed'), 'err');
+      reject(new Error(r.error || t('toast.jobStartFailed')));
       return;
     }
-    openJobModal(opts.title || '处理中…');
+    openJobModal(opts.title || t('job.title'));
     const es = new EventSource(`/api/jobs/${r.job}/stream`);
     S.job = { id: r.job, es };
     let finished = false;
@@ -644,14 +693,14 @@ function startJob(endpoint, payload, opts = {}) {
       } else if (m.type === 'done') {
         finished = true;
         $('#jobBar').style.width = '100%';
-        $('#jobText').textContent = '完成';
+        $('#jobText').textContent = t('job.done');
         $('#jobCancel').style.display = 'none';
         $('#jobClose').disabled = false;
         close();
         resolve(m.data || {});
       } else if (m.type === 'error') {
         finished = true;
-        $('#jobText').textContent = '出错：' + m.message;
+        $('#jobText').textContent = t('toast.error', null, { msg: m.message });
         jobLog(m.message);
         $('#jobCancel').style.display = 'none';
         $('#jobClose').disabled = false;
@@ -660,7 +709,7 @@ function startJob(endpoint, payload, opts = {}) {
       }
     };
     es.onerror = () => {
-      if (!finished) { close(); reject(new Error('连接中断')); }
+      if (!finished) { close(); reject(new Error(t('toast.connectionLost'))); }
     };
   });
 }
@@ -668,26 +717,26 @@ function startJob(endpoint, payload, opts = {}) {
 async function cancelJob() {
   if (!S.job) return;
   await api(`/api/jobs/${S.job.id}/cancel`, {});
-  setStatus('正在取消…');
+  setStatus(t('toast.canceling'));
 }
 
 /* --------------------------------------------------------------------- ASR */
 
 async function doTranscribe() {
-  if (!S.path) { toast('请先打开视频', 'err'); return; }
+  if (!S.path) { toast(t('toast.needVideo'), 'err'); return; }
   const model = $('#selModel').value;
   const installedList = S.models.filter(m => m.installed);
-  if (!installedList.length) { toast('还没有下载模型，先选一个下载吧', 'err'); renderModels(); $('#mModels').classList.add('show'); return; }
-  if (!model) { toast('请先选择模型', 'err'); return; }
+  if (!installedList.length) { toast(t('toast.noModelInstalled'), 'err'); renderModels(); $('#mModels').classList.add('show'); return; }
+  if (!model) { toast(t('toast.needModel'), 'err'); return; }
   const installed = (S.models.find(m => m.id === model) || {}).installed;
-  if (!installed) { toast('该模型还没下载，请到「模型」里下载', 'err'); return; }
+  if (!installed) { toast(t('toast.modelNotDownloaded'), 'err'); return; }
 
   const cues = [];
   const body = { path: S.path, model, language: $('#selLang').value };
-  setStatus('语音识别中…');
+  setStatus(t('toast.transcribing'));
   try {
     const data = await startJob('/api/jobs/transcribe', body, {
-      title: '语音识别',
+      title: t('job.recognizing'),
       onSegment: (cue) => {
         cues.push(cue);
         if (cues.length % 3 === 0 || cues.length < 5) {
@@ -699,18 +748,18 @@ async function doTranscribe() {
     S.cues = (data.cues || cues).slice();
     S.undo.length = 0; S.redo.length = 0;
     renderCues(); stats(); markDirty();
-    toast(`识别完成：${S.cues.length} 条字幕（语言 ${data.language || '?'}）`, 'ok');
-    setStatus('识别完成');
+    toast(t('toast.recognizeDone', null, { n: S.cues.length, lang: data.language || '?' }), 'ok');
+    setStatus(t('toast.transcribeDone'));
   } catch (e) {
-    setStatus('识别失败');
-    toast('识别失败：' + e.message, 'err');
+    setStatus(t('toast.transcribeFailed'));
+    toast(t('toast.recognizeFailed', null, { msg: e.message }), 'err');
   }
 }
 
 async function redoSelection() {
   if (!S.path || !S.cues.length) return;
   const idx = [...S.sel].sort((a, b) => a - b);
-  if (!idx.length) { toast('先勾选要重识别的字幕（可多选）', 'err'); return; }
+  if (!idx.length) { toast(t('toast.redoNeedSel'), 'err'); return; }
   const first = idx[0], last = idx[idx.length - 1];
   const start = S.cues[first].start, end = S.cues[last].end;
   const ctx = [];
@@ -720,17 +769,17 @@ async function redoSelection() {
     const data = await startJob('/api/jobs/retranscribe', {
       path: S.path, start, end, model: $('#selModel').value,
       language: $('#selLang').value, prompt: ctx.join(''),
-    }, { title: `重识别 ${idx.length} 句` });
+    }, { title: t('job.retranscribeSel', null, { n: idx.length }) });
     const got = (data.cues || []).filter(c => c.text);
-    if (!got.length) { toast('这一段没识别出内容', 'err'); return; }
+    if (!got.length) { toast(t('toast.redoNoText'), 'err'); return; }
     snapshot();
     S.cues.splice(first, last - first + 1, ...got.map(c => ({ ...c, edited: true })));
     S.sel.clear();
     fixOverlaps();
     renderCues(); stats(); markDirty();
-    toast(`已替换为 ${got.length} 条字幕`, 'ok');
+    toast(t('toast.redoReplacedN', null, { n: got.length }), 'ok');
   } catch (e) {
-    toast('重识别失败：' + e.message, 'err');
+    toast(t('toast.redoFailed', null, { msg: e.message }), 'err');
   }
 }
 
@@ -743,23 +792,23 @@ async function redoCue(i) {
     if (k !== i) ctx.push(S.cues[k].text);
   }
   const prompt = ctx.join('');
-  setStatus(`重新识别第 ${i + 1} 句…`);
+  setStatus(t('status.retranscribing', null, { n: i + 1 }));
   try {
     const data = await startJob('/api/jobs/retranscribe', {
       path: S.path, start: c.start, end: c.end, model,
       language: $('#selLang').value, prompt,
-    }, { title: `重新识别（第 ${i + 1} 句）` });
+    }, { title: t('job.retranscribe', null, { n: i + 1 }) });
     if (data.text) {
       snapshot();
       S.cues[i].text = data.text;
       S.cues[i].edited = true;
       if (data.cues && data.cues.length) S.cues[i].conf = Math.min(...data.cues.map(x => x.conf));
       renderCues(); markDirty();
-      toast('已用重新识别的结果替换', 'ok');
+      toast(t('toast.redoReplaced'), 'ok');
     }
-    setStatus('就绪');
+    setStatus(t('footer.ready'));
   } catch (e) {
-    toast('重新识别失败：' + e.message, 'err');
+    toast(t('toast.retranscribeFailed', null, { msg: e.message }), 'err');
   }
 }
 
@@ -776,13 +825,22 @@ function baseName() {
 }
 
 function openExport() {
-  if (!S.cues.length) { toast('还没有字幕', 'err'); return; }
+  if (!S.cues.length) { toast(t('toast.needCues'), 'err'); return; }
   $('#exDir').value = S.cfg.output_dir || defaultDir();
   $('#exName').value = baseName();
   $('#exBilingual').checked = S.cues.some(c => c.text2);
   $('#exTime').checked = false;
-  $('#exPreview').textContent = `共 ${S.cues.length} 条，将导出为 ${$('#exFormat').value.toUpperCase()}`;
+  $('#exCompose').checked = false;
+  updateExportPreview();
   $('#mExport').classList.add('show');
+}
+
+function updateExportPreview() {
+  const fmt = $('#exFormat').value;
+  const para = $('#exCompose').checked && (fmt === 'docx' || fmt === 'txt');
+  $('#exCompose').disabled = !(fmt === 'docx' || fmt === 'txt');
+  $('#exPreview').textContent = t(para ? 'export.previewCompose' : 'export.preview',
+    null, { n: S.cues.length, fmt: fmt.toUpperCase() });
 }
 
 async function doExport(openAfter) {
@@ -791,9 +849,26 @@ async function doExport(openAfter) {
   const name = ($('#exName').value.trim() || baseName());
   const out = `${dir}\\${name}.${fmt}`;
   const opts = { bilingual: $('#exBilingual').checked, with_time: $('#exTime').checked, title: S.cfg.docx?.title || name };
+  if ($('#exCompose').checked && (fmt === 'docx' || fmt === 'txt')) {
+    if (!aiConfigured()) {
+      toast(t('toast.aiNotConfigured'), 'err');
+      return;
+    }
+    try {
+      const data = await startJob('/api/jobs/compose', { cues: S.cues, ai: S.cfg.ai },
+        { title: t('ai.job.compose') });
+      const paras = data.paragraphs || [];
+      if (!paras.length) { toast(t('toast.aiEmpty'), 'err'); return; }
+      opts.paragraphs = paras;
+      toast(t('toast.aiComposeDone', null, { n: paras.length }), 'ok');
+    } catch (e) {
+      toast(t('toast.aiComposeFailed', null, { msg: e.message }), 'err');
+      return;
+    }
+  }
   const r = await api('/api/export', { cues: S.cues, format: fmt, path: out, options: opts });
-  if (!r.ok) { toast('导出失败：' + r.error, 'err'); return; }
-  toast('已导出：' + r.path, 'ok');
+  if (!r.ok) { toast(t('toast.exportFailed', null, { msg: r.error }), 'err'); return; }
+  toast(t('toast.exported', null, { path: r.path }), 'ok');
   $('#mExport').classList.remove('show');
   if (openAfter) await api('/api/reveal', { path: r.path });
 }
@@ -809,9 +884,9 @@ async function pickSave(ext, name) {
 /* -------------------------------------------------------------------- burn */
 
 function openBurn() {
-  if (!S.cues.length) { toast('还没有字幕', 'err'); return; }
+  if (!S.cues.length) { toast(t('toast.needCues'), 'err'); return; }
   const st = S.cfg.burn || {};
-  $('#bnOut').value = `${defaultDir()}\\${baseName()}_字幕.mp4`;
+  $('#bnOut').value = `${defaultDir()}\\${baseName()}_${t('burn.outSuffix')}.mp4`;
   $('#bnColor').value = st.color || '#FFFFFF';
   $('#bnSize').value = st.size || 22;
   $('#bnOutline').value = st.outline ?? 2;
@@ -823,7 +898,7 @@ function openBurn() {
 
 async function doBurn() {
   const out = $('#bnOut').value.trim();
-  if (!out) { toast('请填写输出文件', 'err'); return; }
+  if (!out) { toast(t('toast.burnNoOut'), 'err'); return; }
   const style = {
     ...S.cfg.burn,
     color: $('#bnColor').value,
@@ -836,58 +911,186 @@ async function doBurn() {
   try {
     const data = await startJob('/api/jobs/burn', {
       path: S.path, out, cues: S.cues, style, bilingual: $('#bnBilingual').checked,
-    }, { title: '合成视频' });
-    toast('合成完成：' + data.path, 'ok');
+    }, { title: t('job.burn') });
+    toast(t('toast.burnDone', null, { path: data.path }), 'ok');
     await api('/api/reveal', { path: data.path });
   } catch (e) {
-    toast('合成失败：' + e.message, 'err');
+    toast(t('toast.burnFailed', null, { msg: e.message }), 'err');
   }
 }
 
 /* ---------------------------------------------------------------------- AI */
 
 function openAI() {
-  if (!S.cues.length) { toast('还没有字幕', 'err'); return; }
+  if (!S.cues.length) { toast(t('toast.needCues'), 'err'); return; }
   const cfg = S.cfg.ai || {};
   $('#aiStatus').textContent = cfg.api_key
-    ? `当前接口：${cfg.base_url} · ${cfg.model}`
-    : '未配置接口：请到「设置 → AI 接口」填写地址和 Key。';
+    ? t('ai.current', null, { base: cfg.base_url, model: cfg.model })
+    : t('ai.status');
   $('#aiTargetRow').style.display = $('#aiMode').value === 'translate' ? '' : 'none';
   $('#mAI').classList.add('show');
+}
+
+function aiConfigured() {
+  const a = (S.cfg && S.cfg.ai) || {};
+  return !!(a.api_key && a.base_url);
+}
+
+function oneLine(text) {
+  return String(text || '').replace(/\s*\n\s*/g, ' · ');
+}
+
+function aiFormCfg() {
+  return {
+    base_url: $('#aiBase').value.trim(),
+    api_key: $('#aiKey').value.trim(),
+    model: $('#aiModel').value.trim(),
+    temperature: Number($('#aiTemp').value) || 0,
+  };
+}
+
+function toggleKeyVisible() {
+  const el = $('#aiKey');
+  const btn = $('#btnAiKeyEye');
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  btn.textContent = show ? '🙈' : '👁';
+  btn.classList.toggle('on', show);
+  btn.title = show ? t('toast.eyeHide') : t('toast.eyeShow');
+}
+
+/** 一眼核对 Key：位数 + 首尾字符 + 常见格式问题 */
+function aiKeySummary() {
+  const hint = $('#aiKeyHint');
+  const key = $('#aiKey').value;
+  if (!key) {
+    hint.textContent = t('toast.keyEmptyHint');
+    hint.style.color = '';
+    return;
+  }
+  const warns = [];
+  if (/\s/.test(key)) warns.push(t('toast.keyWarnSpace'));
+  if (key !== key.trim()) warns.push(t('toast.keyWarnTrim'));
+  if (key.length < 20) warns.push(t('toast.keyWarnShort'));
+  const base = ($('#aiBase').value || '').toLowerCase();
+  if (base.includes('deepseek.com') && !key.startsWith('sk-')) {
+    warns.push(t('toast.keyWarnNotSk'));
+  }
+  const head = key.slice(0, Math.min(4, key.length));
+  const tail = key.slice(-4);
+  hint.textContent = t('toast.keySummary', null, { n: key.length, head, tail })
+    + (warns.length ? ` · ⚠ ${warns.join('、')}` : '');
+  hint.style.color = warns.length ? 'var(--warn)' : '';
+}
+
+/** Pull the endpoint's model list into the datalist so the field can be picked, not typed. */
+async function fetchAiModels(silent) {
+  const msg = $('#aiModelsMsg');
+  const cfg = aiFormCfg();
+  if (!cfg.base_url) { msg.textContent = t('toast.aiNeedBase'); return []; }
+  msg.textContent = t('toast.aiFetching');
+  const r = await api('/api/ai/models', { ai: cfg });
+  if (!r.ok) {
+    msg.textContent = t('toast.aiFetchFail', null, { msg: oneLine(r.error) });
+    msg.title = r.error || '';
+    if (!silent) toast(t('toast.aiModelFail', null, { msg: oneLine(r.error) }), 'err');
+    return [];
+  }
+  const list = r.models || [];
+  const dl = $('#aiModelList');
+  dl.innerHTML = '';
+  for (const id of list) {
+    const o = document.createElement('option');
+    o.value = id;
+    dl.appendChild(o);
+  }
+  const cur = $('#aiModel').value.trim();
+  if (list.length && !list.includes(cur)) $('#aiModel').value = list[0];
+  msg.textContent = t('toast.aiModelsCount', null, { n: list.length, list: list.slice(0, 8).join(' / ') + (list.length > 8 ? ' …' : '') });
+  msg.title = list.join('\n');
+  if (!silent) toast(t('toast.aiModelsOk', null, { n: list.length }), 'ok');
+  return list;
+}
+
+function openSettingsTab(tab) {
+  fillSettings();
+  $$('#setTabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $$('.tab-pane').forEach(p => { p.style.display = p.dataset.pane === tab ? '' : 'none'; });
+  $('#mSettings').classList.add('show');
+}
+
+/** Run polish/translate over an explicit list of cue indexes and write the result back. */
+async function runAI(idxs, { mode = 'polish', write = 'text', target = 'English', title = '' } = {}) {
+  const subset = idxs.map(i => S.cues[i]).filter(Boolean);
+  if (!subset.length) throw new Error(t('toast.aiNoCues'));
+  const data = await startJob('/api/jobs/ai', {
+    cues: subset, mode, target_lang: target, start: 0, end: subset.length, ai: S.cfg.ai,
+  }, { title: title || t(mode === 'translate' ? 'ai.job.translate' : 'ai.job.polish') });
+  const items = data.items || {};
+  snapshot();
+  let changed = 0;
+  for (const [k, v] of Object.entries(items)) {
+    const cue = S.cues[idxs[Number(k)]];
+    if (!cue || !v) continue;
+    if (write === 'text2') {
+      if (cue.text2 === v) continue;
+      cue.text2 = v;
+    } else {
+      if (cue.text === v) continue;
+      cue.text = v;
+      cue.edited = true;
+    }
+    changed++;
+  }
+  renderCues(); stats(); markDirty();
+  return changed;
 }
 
 async function doAI() {
   const mode = $('#aiMode').value;
   const scope = $('#aiScope').value;
   const write = $('#aiWrite').value;
-  let start = 0, end = S.cues.length;
+  let idxs;
   if (scope === 'cur') {
-    if (S.active < 0) { toast('先点选一句字幕', 'err'); return; }
-    start = S.active; end = S.active + 1;
+    if (S.active < 0) { toast(t('toast.selectedOnly'), 'err'); return; }
+    idxs = [S.active];
   } else if (scope === 'sel') {
-    if (!S.sel.size) { toast('还没有勾选字幕', 'err'); return; }
-    const arr = [...S.sel].sort((a, b) => a - b);
-    start = arr[0]; end = arr[arr.length - 1] + 1;
+    if (!S.sel.size) { toast(t('toast.noSelection'), 'err'); return; }
+    idxs = [...S.sel].sort((a, b) => a - b);
+  } else {
+    idxs = S.cues.map((c, i) => i);
   }
   $('#mAI').classList.remove('show');
   try {
-    const data = await startJob('/api/jobs/ai', {
-      cues: S.cues, mode, target_lang: $('#aiTarget').value, start, end, ai: S.cfg.ai,
-    }, { title: mode === 'translate' ? 'AI 翻译' : 'AI 校对' });
-    const items = data.items || {};
-    snapshot();
-    let n = 0;
-    for (const [k, v] of Object.entries(items)) {
-      const i = Number(k);
-      if (!S.cues[i] || !v) continue;
-      if (write === 'text2') S.cues[i].text2 = v;
-      else { S.cues[i].text = v; S.cues[i].edited = true; }
-      n++;
-    }
-    renderCues(); stats(); markDirty();
-    toast(`AI 已更新 ${n} 条`, 'ok');
+    const n = await runAI(idxs, { mode, write, target: $('#aiTarget').value });
+    toast(t('toast.aiUpdated', null, { n }), 'ok');
   } catch (e) {
-    toast('AI 失败：' + e.message, 'err');
+    toast(t('toast.aiFailed', null, { msg: e.message }), 'err');
+  }
+}
+
+/** One-click fix: AI polish the selected cues (or everything) in place. */
+async function quickPolish() {
+  if (!S.cues.length) { toast(t('toast.needCues'), 'err'); return; }
+  if (!aiConfigured()) {
+    toast(t('toast.aiNotConfiguredShort'), 'err');
+    openSettingsTab('ai');
+    return;
+  }
+  const sel = [...S.sel].sort((a, b) => a - b);
+  const idxs = sel.length ? sel : S.cues.map((c, i) => i);
+  const scope = sel.length ? t('toast.scopeSelected', null, { n: idxs.length })
+    : t('toast.scopeAll', null, { n: idxs.length });
+  const ok = await askConfirm(t('toast.aiConfirmTitle'),
+    t('toast.aiConfirm', null, { scope }));
+  if (!ok) return;
+  try {
+    const n = await runAI(idxs, { mode: 'polish', title: `${t('ai.job.polish')} ${idxs.length}` });
+    toast(n ? t('toast.aiPolished', null, { n }) : t('toast.aiNoChange'), n ? 'ok' : '');
+    setStatus(n ? t('toast.aiPolishStatus', null, { n }) : t('toast.aiPolishStatusNoop'));
+  } catch (e) {
+    toast(t('toast.aiPolishFailed', null, { msg: e.message }), 'err');
+    setStatus(t('toast.aiPolishFailedStatus'));
   }
 }
 
@@ -895,6 +1098,8 @@ async function doAI() {
 
 function fillSettings() {
   const c = S.cfg;
+  renderLanguageOptions();
+  $('#cfgTheme').value = Theme.mode;
   $('#cfgModel').value = c.model;
   $('#cfgLang').value = c.language;
   $('#cfgCompute').value = c.compute_type;
@@ -904,6 +1109,7 @@ function fillSettings() {
   $('#cfgSplit').checked = c.auto_split !== false;
   $('#cfgCond').checked = !!c.condition_on_previous_text;
   $('#cfgPrompt').value = c.initial_prompt || '';
+  $('#cfgGlossary').value = c.glossary || '';
   const b = c.burn || {};
   $('#cbFont').value = b.font || 'Microsoft YaHei';
   $('#cbSize').value = b.size || 22;
@@ -928,10 +1134,35 @@ function fillSettings() {
   $('#aiKey').value = a.api_key || '';
   $('#aiModel').value = a.model || '';
   $('#aiTemp').value = a.temperature ?? 0.2;
-  $('#aboutText').innerHTML =
-    `字幕工坊 SubtitleStudio 1.0<br>本地离线语音识别（faster-whisper / CTranslate2），无需联网即可识别。<br>` +
-    `数据目录：${S.cfg._data_dir || 'data'}<br>模型目录：${S.cfg._models_dir || 'models'}<br>` +
-    `<br>快捷键：空格 播放/暂停 · ↑↓ 上下句 · Enter 编辑 · Ctrl+Enter 重识别本句 · Ctrl+Z 撤销 · Ctrl+S 保存`;
+  $('#aiKey').type = 'password';
+  $('#btnAiKeyEye').textContent = '👁';
+  $('#btnAiKeyEye').classList.remove('on');
+  aiKeySummary();
+  renderAbout();
+}
+
+function renderAbout() {
+  const a = S.app || {};
+  const name = a.name || t('app.name');
+  const nameEn = a.name_en || 'SubtitleStudio';
+  const repo = a.github || '';
+  $('#aboutText').innerHTML = `
+    <div class="row" style="align-items:baseline;gap:8px">
+      <b style="font-size:14px">${name} · ${nameEn}</b>
+      <span class="tag ok">v${a.version || ''}</span>
+    </div>
+    <div class="hint" style="margin-top:6px">${t('about.offline')}</div>
+    <div class="hint">
+      ${t('about.license')} ${a.license || '-'} · <a href="${repo}" target="_blank" rel="noreferrer">${repo}</a>
+    </div>
+    <div class="hint">${t('about.shortcuts')}</div>
+    <div class="row" style="margin-top:12px">
+      <button class="sm" id="aboutOpenData">${t('about.openData')}</button>
+      <button class="sm" id="aboutOpenModels">${t('about.openModels')}</button>
+    </div>`;
+  const open = (p) => { if (p) api('/api/reveal', { path: p }); };
+  $('#aboutOpenData').onclick = () => open(S.cfg._data_dir);
+  $('#aboutOpenModels').onclick = () => open(S.cfg._models_dir);
 }
 
 async function saveSettings() {
@@ -946,6 +1177,7 @@ async function saveSettings() {
     auto_split: $('#cfgSplit').checked,
     condition_on_previous_text: $('#cfgCond').checked,
     initial_prompt: $('#cfgPrompt').value,
+    glossary: $('#cfgGlossary').value,
     burn: {
       ...S.cfg.burn,
       font: $('#cbFont').value, size: Number($('#cbSize').value), color: $('#cbColor').value,
@@ -970,9 +1202,11 @@ async function saveSettings() {
   if (r.ok) S.cfg = r.config;
   $('#selModel').value = S.cfg.model;
   $('#selLang').value = S.cfg.language;
+  Theme.set($('#cfgTheme').value);
+  if ($('#cfgLangUI').value !== I18n.language) await switchLanguage($('#cfgLangUI').value);
   applyPreviewStyle();
   $('#mSettings').classList.remove('show');
-  toast('设置已保存', 'ok');
+  toast(t('toast.settingsSaved'), 'ok');
 }
 
 function applyPreviewStyle() {
@@ -990,17 +1224,17 @@ function renderModels() {
     row.className = 'model-row';
     const info = document.createElement('div');
     info.className = 'grow';
-    info.innerHTML = `<b>${m.id}</b> <span class="tag ${m.installed ? 'ok' : 'miss'}">${m.installed ? '已安装' : '未安装'}</span><br><span class="hint">${m.label}</span>`;
+    info.innerHTML = `<b>${m.id}</b> <span class="tag ${m.installed ? 'ok' : 'miss'}">${m.installed ? t('models.installed') : t('models.missing')}</span><br><span class="hint">${m.label}</span>`;
     const btn = document.createElement('button');
     btn.className = m.installed ? 'sm' : 'sm primary';
-    btn.textContent = m.installed ? '重新下载' : '下载';
+    btn.textContent = m.installed ? t('models.redownload') : t('models.download');
     btn.addEventListener('click', () => downloadModel(m.id, btn));
     const del = document.createElement('button');
     del.className = 'sm danger';
-    del.textContent = '删除';
+    del.textContent = t('common.delete');
     del.disabled = !m.installed;
     del.addEventListener('click', async () => {
-      const yes = await askConfirm('删除模型', `确定删除 ${m.id} 吗？`);
+      const yes = await askConfirm(t('models.deleteTitle'), t('models.deleteAsk', null, { id: m.id }));
       if (!yes) return;
       await api('/api/model/remove', { id: m.id });
       await refreshState();
@@ -1014,12 +1248,12 @@ function renderModels() {
 async function downloadModel(mid, btn) {
   btn.disabled = true;
   try {
-    const data = await startJob('/api/jobs/model', { id: mid }, { title: `下载模型 ${mid}` });
-    toast('模型已就绪：' + data.path, 'ok');
+    const data = await startJob('/api/jobs/model', { id: mid }, { title: t('job.modelDownload', null, { id: mid }) });
+    toast(t('toast.modelReady', null, { path: data.path }), 'ok');
     await refreshState();
     renderModels();
   } catch (e) {
-    toast('下载失败：' + e.message, 'err');
+    toast(t('toast.downloadFailed', null, { msg: e.message }), 'err');
   } finally {
     btn.disabled = false;
   }
@@ -1033,7 +1267,7 @@ function askConfirm(title, message) {
     mask.className = 'modal-mask show';
     mask.innerHTML = `<div class="modal" style="min-width:380px">
       <h3></h3><div class="body"><div class="hint"></div></div>
-      <div class="foot"><button data-no>取消</button><button class="primary" data-yes>确定</button></div></div>`;
+      <div class="foot"><button data-no>${t('common.cancel')}</button><button class="primary" data-yes>${t('common.ok')}</button></div></div>`;
     mask.querySelector('h3').textContent = title;
     mask.querySelector('.hint').textContent = message;
     mask.querySelector('[data-no]').onclick = () => { mask.remove(); resolve(false); };
@@ -1048,7 +1282,7 @@ function askText(title, label, value = '') {
     mask.className = 'modal-mask show';
     mask.innerHTML = `<div class="modal" style="min-width:420px">
       <h3></h3><div class="body"><div class="field"><label></label><input type="text" class="grow"></div></div>
-      <div class="foot"><button data-no>取消</button><button class="primary" data-yes>确定</button></div></div>`;
+      <div class="foot"><button data-no>${t('common.cancel')}</button><button class="primary" data-yes>${t('common.ok')}</button></div></div>`;
     mask.querySelector('h3').textContent = title;
     mask.querySelector('label').textContent = label;
     const inp = mask.querySelector('input');
@@ -1071,6 +1305,7 @@ async function refreshState() {
   const st = await api('/api/state');
   if (!st.ok) return;
   S.cfg = st.config;
+  S.app = st.app || {};
   S.cfg._data_dir = st.data_dir;
   S.cfg._models_dir = st.models_dir;
   S.models = st.models;
@@ -1080,7 +1315,7 @@ async function refreshState() {
   for (const m of S.models) {
     const o = document.createElement('option');
     o.value = m.id;
-    o.textContent = m.id + (m.installed ? '' : '（未下载）');
+    o.textContent = m.id + (m.installed ? '' : t('models.notDownloaded'));
     o.disabled = !m.installed;
     sel.appendChild(o);
   }
@@ -1089,10 +1324,10 @@ async function refreshState() {
   if (want) sel.value = want;
   else {
     const o = document.createElement('option');
-    o.textContent = '未安装';
+    o.textContent = t('models.missing');
     o.value = '';
     sel.appendChild(o);
-    setStatus('还没有识别模型：点右上角「模型」下载一个（推荐 medium 或 large-v3）');
+    setStatus(t('toast.selectModelFirst'));
   }
 
   const cfgSel = $('#cfgModel');
@@ -1100,13 +1335,13 @@ async function refreshState() {
   for (const m of S.models) {
     const o = document.createElement('option');
     o.value = m.id;
-    o.textContent = m.id + (m.installed ? '' : '（未下载）');
+    o.textContent = m.id + (m.installed ? '' : t('models.notDownloaded'));
     cfgSel.appendChild(o);
   }
   cfgSel.value = st.config.model;
   $('#selLang').value = st.config.language;
-  $('#sbModel').textContent = '模型 ' + (want || '-');
-  $('#sbFfmpeg').textContent = st.ffmpeg.includes('version') ? 'ffmpeg 就绪' : 'ffmpeg 缺失';
+  $('#sbModel').textContent = t('footer.model') + ' ' + (want || '-');
+  $('#sbFfmpeg').textContent = st.ffmpeg.includes('version') ? t('footer.ffmpegReady') : t('footer.ffmpegMissing');
   $('#sbFfmpeg').title = st.ffmpeg;
 }
 
@@ -1124,7 +1359,7 @@ function bindUI() {
   $('#btnASR').addEventListener('click', doTranscribe);
   $('#btnImportSub').addEventListener('click', openSubtitle);
   $('#selModel').addEventListener('change', () => {
-    $('#sbModel').textContent = '模型 ' + $('#selModel').value;
+    $('#sbModel').textContent = t('footer.model') + ' ' + $('#selModel').value;
     S.cfg.model = $('#selModel').value;
     api('/api/config', S.cfg);
   });
@@ -1148,16 +1383,17 @@ function bindUI() {
     for (const i of targets.sort((a, b) => b - a)) {
       if (S.cues[i] && (S.cues[i].end - S.cues[i].start) > 8) { splitCue(i); n++; }
     }
-    if (!n) toast('没有超过 8 秒的长句');
+    if (!n) toast(t('toast.splitNothing'));
     S.sel.clear();
     renderCues(); stats(); markDirty();
   });
   $('#btnMerge').addEventListener('click', mergeSelected);
   $('#btnRedo').addEventListener('click', redoSelection);
+  $('#btnAiPolish').addEventListener('click', quickPolish);
   $('#btnPrevLow').addEventListener('click', () => jumpLow(-1));
   $('#btnNextLow').addEventListener('click', () => jumpLow(1));
   $('#btnShift').addEventListener('click', async () => {
-    const v = await askText('时间偏移', '偏移秒数（正数延后，负数提前）', '0.2');
+    const v = await askText(t('toast.shiftTitle'), t('toast.shiftPrompt'), '0.2');
     if (v === null) return;
     const d = Number(v);
     if (!isFinite(d) || !d) return;
@@ -1165,16 +1401,15 @@ function bindUI() {
     const idx = S.sel.size ? [...S.sel] : S.cues.map((c, i) => i);
     for (const i of idx) { S.cues[i].start = Math.max(0, S.cues[i].start + d); S.cues[i].end = Math.max(0.2, S.cues[i].end + d); }
     sortCues(); renderCues(); markDirty();
-    toast(`已偏移 ${d > 0 ? '+' : ''}${d}s（${idx.length} 条）`, 'ok');
+    toast(t('toast.shifted', null, { d: (d > 0 ? '+' : '') + d, n: idx.length }), 'ok');
   });
 
   $('#btnExport').addEventListener('click', openExport);
   $('#exCancel').addEventListener('click', () => $('#mExport').classList.remove('show'));
   $('#exGo').addEventListener('click', () => doExport(false));
   $('#exGoOpen').addEventListener('click', () => doExport(true));
-  $('#exFormat').addEventListener('change', () => {
-    $('#exPreview').textContent = `共 ${S.cues.length} 条，将导出为 ${$('#exFormat').value.toUpperCase()}`;
-  });
+  $('#exFormat').addEventListener('change', updateExportPreview);
+  $('#exCompose').addEventListener('change', updateExportPreview);
   $('#exPickDir').addEventListener('click', async () => {
     let dir = '';
     if (window.pywebview?.api?.pick_dir) dir = await window.pywebview.api.pick_dir($('#exDir').value);
@@ -1186,7 +1421,7 @@ function bindUI() {
   $('#bnCancel').addEventListener('click', () => $('#mBurn').classList.remove('show'));
   $('#bnGo').addEventListener('click', doBurn);
   $('#bnPick').addEventListener('click', async () => {
-    const p = await pickSave('mp4', baseName() + '_字幕');
+    const p = await pickSave('mp4', baseName() + '_' + t('burn.outSuffix'));
     if (p) $('#bnOut').value = p;
   });
 
@@ -1206,13 +1441,21 @@ function bindUI() {
     $$('.tab-pane').forEach(p => p.style.display = p.dataset.pane === b.dataset.tab ? '' : 'none');
   }));
   $('#btnAiTest').addEventListener('click', async () => {
-    $('#aiTestMsg').textContent = '测试中…';
-    const r = await api('/api/ai/test', { ai: {
-      base_url: $('#aiBase').value.trim(), api_key: $('#aiKey').value.trim(),
-      model: $('#aiModel').value.trim(), temperature: 0,
-    } });
-    $('#aiTestMsg').textContent = r.ok ? '连接成功：' + r.reply : '失败：' + r.error;
+    $('#aiTestMsg').textContent = t('toast.aiTesting');
+    const r = await api('/api/ai/test', { ai: { ...aiFormCfg(), temperature: 0 } });
+    if (!r.ok) {
+      $('#aiTestMsg').textContent = t('toast.aiConnectFail', null, { msg: oneLine(r.error) });
+      $('#aiTestMsg').title = r.error || '';
+      return;
+    }
+    $('#aiTestMsg').title = '';
+    $('#aiTestMsg').textContent = t('toast.aiConnectOk', null, { msg: oneLine(r.reply) });
+    await fetchAiModels(true);   // 顺便把模型列表拉下来
   });
+  $('#btnAiModels').addEventListener('click', () => fetchAiModels(false));
+  $('#btnAiKeyEye').addEventListener('click', toggleKeyVisible);
+  $('#aiKey').addEventListener('input', aiKeySummary);
+  $('#aiBase').addEventListener('input', aiKeySummary);
 
   $('#btnModels').addEventListener('click', () => { renderModels(); $('#mModels').classList.add('show'); });
   $('#modelsClose').addEventListener('click', () => $('#mModels').classList.remove('show'));
@@ -1240,12 +1483,16 @@ function bindUI() {
   window.addEventListener('dragover', e => { e.preventDefault(); });
   window.addEventListener('drop', async e => {
     e.preventDefault();
-    const f = e.dataTransfer.files[0];
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (!f) return;
-    const p = f.path || (window.pywebview ? f.pywebviewFullPath : '') || '';
-    if (p) openVideo(p);
-    else toast('（浏览器模式）拖拽无法取得完整路径，请用「打开视频」', 'err');
+    const p = f.path || f.pywebviewFullPath || '';
+    if (p) { openVideo(p); return; }
+    // 桌面窗口里路径由 pywebview 的 DOM drop 事件补全（main.py 的 bind_drop），这里不要报错
+    if (!window.pywebview) toast(t('toast.browserNoPath'), 'err');
   });
+
+  // main.py 的 drop 回调通过它把路径送进来
+  window.ssOpenPath = (p) => { if (p) openVideo(p); };
 
   $('#mExport').addEventListener('click', e => { if (e.target.id === 'mExport') $('#mExport').classList.remove('show'); });
   $('#mBurn').addEventListener('click', e => { if (e.target.id === 'mBurn') $('#mBurn').classList.remove('show'); });
@@ -1257,6 +1504,13 @@ function bindUI() {
 /* -------------------------------------------------------------------- boot */
 
 async function boot() {
+  Theme.init();
+  try {
+    await I18n.load(readLang());
+  } catch (e) {
+    console.error('i18n load failed', e);   // 文案拿不到就先用 HTML 里的中文兜底
+  }
+  renderLanguageOptions();
   bindPlayer();
   bindUI();
   await refreshState();
@@ -1271,7 +1525,7 @@ async function boot() {
   }
   const last = S.cfg?.ui?.last_video;
   if (last) {
-    setStatus('上次打开：' + last.split(/[\\/]/).pop() + '（点「打开视频」可继续）');
+    setStatus(t('toast.lastOpened', null, { name: last.split(/[\\/]/).pop() }));
   }
 }
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.png" width="110" alt="SubtitleStudio">
+<img src="docs/app-icon.png" width="110" alt="SubtitleStudio">
 
 <h1>字幕工坊 · SubtitleStudio</h1>
 

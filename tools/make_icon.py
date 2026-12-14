@@ -1,7 +1,7 @@
 """Generate the app icon (multi-size ICO), favicon and README logo.
 
-The mark is language-neutral on purpose: a speech bubble with three caption bars,
-so it reads the same in Chinese, English or anywhere else.
+The mark is language-neutral on purpose: a caption card with a play triangle and two
+subtitle bars — reads as "video with subtitles" in any language and survives 16px.
 """
 import os
 
@@ -14,7 +14,7 @@ OUT_LOGO = os.path.join(ROOT, "docs", "logo.png")
 
 TOP = (78, 161, 255)      # #4EA1FF
 BOTTOM = (124, 92, 255)   # #7C5CFF
-INK = (32, 48, 84)        # caption bars inside the bubble
+INK = (32, 48, 84)        # card content
 
 SS = 4                    # supersample factor for smooth edges
 
@@ -39,22 +39,20 @@ def make(size):
     img.paste(_gradient(s), (0, 0), mask)
     d = ImageDraw.Draw(img)
 
-    # speech bubble
-    bx0, by0, bx1, by1 = s * 0.15, s * 0.22, s * 0.85, s * 0.72
-    radius = s * 0.11
-    d.rounded_rectangle([bx0, by0, bx1, by1], radius=radius, fill=(255, 255, 255, 255))
-    # tail (down-left), keeps it readable as "speech/caption"
-    d.polygon([(s * 0.29, by1 - s * 0.02), (s * 0.25, s * 0.83), (s * 0.45, by1 - s * 0.02)],
-              fill=(255, 255, 255, 255))
+    # caption card
+    d.rounded_rectangle([s * 0.13, s * 0.18, s * 0.87, s * 0.82], radius=s * 0.13,
+                        fill=(255, 255, 255, 255))
 
-    # three caption bars
-    bar_h = s * 0.072
-    bar_r = bar_h / 2
-    widths = (0.52, 0.40, 0.28)
-    y = s * 0.33
-    for w in widths:
-        d.rounded_rectangle([s * 0.27, y, s * 0.27 + s * w, y + bar_h], radius=bar_r, fill=INK)
-        y += bar_h + s * 0.075
+    # play triangle
+    cy = s * 0.385
+    d.polygon([(s * 0.35, cy - s * 0.105), (s * 0.35, cy + s * 0.105), (s * 0.525, cy)], fill=INK)
+
+    # two subtitle bars
+    bar_h = s * 0.066
+    y = s * 0.585
+    for w in (0.50, 0.36):
+        d.rounded_rectangle([s * 0.22, y, s * 0.22 + s * w, y + bar_h], radius=bar_h / 2, fill=INK)
+        y += bar_h + s * 0.052
 
     return img.resize((size, size), Image.LANCZOS)
 

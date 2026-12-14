@@ -436,13 +436,35 @@ def do_export():
 
 
 def _model_worker(job: Job, mid: str):
+    state = {"t": time.time(), "done": 0, "speed": 0.0}
+
+    def _mb(n: int) -> float:
+        return n / 1048576.0
+
     try:
         def prog(stage, done, total):
-            if stage == "download":
-                job.progress(done / max(1, total), f"下载中 {done/1048576:.1f}/{total/1048576:.1f} MB")
-            else:
+            if stage != "download":
                 job.progress(1.0, "完成")
+                return
+            total = max(1, total)
+            pct = min(1.0, done / total)
+            now = time.time()
+            dt = now - state["t"]
+            if dt >= 0.5:                       # 平滑一下瞬时速度，避免数字乱跳
+                inst = max(0.0, (done - state["done"]) / dt) / 1048576.0
+                state["speed"] = inst if not state["speed"] else state["speed"] * 0.65 + inst * 0.35
+                state["t"], state["done"] = now, done
+            speed = state["speed"]
+            text = f"下载中 {_mb(done):.0f} / {_mb(total):.0f} MB · {pct * 100:.0f}%"
+            if speed > 0.05:
+                text += f" · {speed:.1f} MB/s"
+                left = (total - done) / 1048576.0 / speed
+                if 0 < left < 86400:
+                    text += f" · 剩余约 {left / 60:.0f} 分" if left >= 60 else f" · 剩余约 {left:.0f} 秒"
+            job.progress(pct, text)
 
+        job.progress(0.01, "准备下载（解析文件列表）…")
+        job.log(f"开始下载模型 {mid}")
         path = models_registry.download(mid, prog, cancel=job.cancel)
         job.done(path=path)
     except Exception as e:

@@ -309,6 +309,8 @@ main {
   z-index: 50;
 }
 .modal-mask.show { display: flex; }
+/* 进度弹窗永远压在最上面：从模型列表里点下载时，列表窗口还开着 */
+#mJob { z-index: 80; }
 .modal {
   background: var(--panel);
   border: 1px solid var(--line);

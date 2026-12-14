@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_ICO = os.path.join(ROOT, "app.ico")
 OUT_PNG = os.path.join(ROOT, "app", "static", "favicon.png")
-OUT_LOGO = os.path.join(ROOT, "docs", "logo.png")
+OUT_LOGO = os.path.join(ROOT, "docs", "app-icon.png")
 
 TOP = (78, 161, 255)      # #4EA1FF
 BOTTOM = (124, 92, 255)   # #7C5CFF

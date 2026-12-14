@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/icon.png" width="110" alt="SubtitleStudio">
+<img src="docs/logo.png" width="110" alt="SubtitleStudio">
 
 <h1>SubtitleStudio</h1>
 

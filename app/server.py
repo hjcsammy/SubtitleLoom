@@ -1,0 +1,544 @@
+"""Local HTTP API for the SubtitleStudio UI."""
+import hashlib
+import json
+import os
+import queue
+import subprocess
+import threading
+import time
+import uuid
+
+from flask import Flask, Response, abort, jsonify, request, send_file, stream_with_context
+
+from . import ai as ai_mod
+from . import asr, config, media, models_registry, paths, subtitles
+
+app = Flask(__name__, static_folder=paths.STATIC_DIR, static_url_path="/static")
+app.config["JSON_AS_ASCII"] = False
+
+JOBS: dict = {}
+JOBS_LOCK = threading.Lock()
+THUMB_DIR = paths.ensure_dir(os.path.join(paths.TEMP_DIR, "thumbs"))
+_FFMPEG_LINE = None
+
+
+class Job:
+    def __init__(self, kind: str, meta: dict | None = None):
+        self.id = uuid.uuid4().hex[:12]
+        self.kind = kind
+        self.meta = meta or {}
+        self.cancel = threading.Event()
+        self.q: queue.Queue = queue.Queue()
+        self.created = time.time()
+        self.finished = False
+
+    def emit(self, ev: dict):
+        if not self.finished:
+            self.q.put(ev)
+
+    def log(self, text: str, level: str = "info"):
+        self.emit({"type": "log", "text": str(text), "level": level})
+
+    def progress(self, value: float, text: str = ""):
+        self.emit({"type": "progress", "value": max(0.0, min(1.0, float(value))), "text": text})
+
+    def done(self, **data):
+        self.emit({"type": "done", "data": data})
+        self.finished = True
+        self.q.put(None)
+
+    def error(self, message: str):
+        self.emit({"type": "error", "message": str(message)})
+        self.finished = True
+        self.q.put(None)
+
+
+def _register(job: Job):
+    with JOBS_LOCK:
+        JOBS[job.id] = job
+        # prune old jobs
+        if len(JOBS) > 40:
+            for k, j in sorted(JOBS.items(), key=lambda kv: kv[1].created)[:20]:
+                if j.finished:
+                    JOBS.pop(k, None)
+    return job
+
+
+def _start(target, *args, kind="task", meta=None):
+    job = _register(Job(kind, meta))
+    t = threading.Thread(target=target, args=(job, *args), daemon=True)
+    t.start()
+    return job
+
+
+def _sse(job: Job):
+    def gen():
+        yield "event: open\ndata: {}\n\n"
+        while True:
+            try:
+                ev = job.q.get(timeout=20)
+            except queue.Empty:
+                yield ": ping\n\n"
+                continue
+            if ev is None:
+                break
+            yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+    return Response(stream_with_context(gen()), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ---------------------------------------------------------------- state / config
+
+@app.get("/api/health")
+def health():
+    return jsonify({"ok": True, "time": time.time(), "version": "1.0.0"})
+
+
+@app.get("/api/state")
+def state():
+    cfg = config.load()
+    global _FFMPEG_LINE
+    if _FFMPEG_LINE is None:
+        try:
+            p = subprocess.run([paths.ffmpeg_path(), "-version"], capture_output=True, timeout=15)
+            _FFMPEG_LINE = (p.stdout or b"").decode("utf-8", "replace").splitlines()[0]
+        except Exception as e:
+            _FFMPEG_LINE = f"ffmpeg 不可用: {e}"
+    return jsonify({
+        "ok": True,
+        "config": cfg,
+        "models": models_registry.catalog(),
+        "ffmpeg": _FFMPEG_LINE,
+        "cuda": asr.cuda_available(),
+        "cpu_count": os.cpu_count(),
+        "data_dir": paths.DATA_DIR,
+        "models_dir": paths.MODELS_DIR,
+        "frozen": paths.FROZEN,
+    })
+
+
+@app.post("/api/config")
+def save_config():
+    cfg = config.save(request.get_json(force=True) or {})
+    return jsonify({"ok": True, "config": cfg})
+
+
+# ---------------------------------------------------------------- media
+
+@app.post("/api/probe")
+def probe():
+    data = request.get_json(force=True) or {}
+    path = data.get("path") or ""
+    if not os.path.isfile(path):
+        return jsonify({"ok": False, "error": f"文件不存在: {path}"}), 400
+    try:
+        info = media.probe(path)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True, "info": info})
+
+
+@app.get("/api/media")
+def get_media():
+    path = request.args.get("path", "")
+    if not os.path.isfile(path):
+        abort(404)
+    return send_file(path, conditional=True)
+
+
+@app.get("/api/thumb")
+def thumb():
+    path = request.args.get("path", "")
+    t = float(request.args.get("t", "0"))
+    w = int(request.args.get("w", "240"))
+    if not os.path.isfile(path):
+        abort(404)
+    key = hashlib.md5(f"{path}|{t:.2f}|{w}".encode("utf-8")).hexdigest()
+    out = os.path.join(THUMB_DIR, key + ".jpg")
+    if not os.path.isfile(out):
+        try:
+            media.thumbnail(path, t, out, w)
+        except Exception:
+            abort(404)
+    return send_file(out, mimetype="image/jpeg")
+
+
+@app.post("/api/frame-at")
+def frame_at():
+    """Return a single frame as jpeg (used by the 'cover/thumbnail' picker)."""
+    data = request.get_json(force=True) or {}
+    path = data.get("path", "")
+    t = float(data.get("t") or 0)
+    out = os.path.join(THUMB_DIR, f"f_{uuid.uuid4().hex[:8]}.jpg")
+    media.thumbnail(path, t, out, int(data.get("w") or 640))
+    return send_file(out, mimetype="image/jpeg")
+
+
+# ---------------------------------------------------------------- dialogs
+
+@app.post("/api/dialog")
+def dialog():
+    """Native file dialogs (fallback when the webview bridge is unavailable)."""
+    data = request.get_json(force=True) or {}
+    kind = data.get("kind") or "open"
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        if kind == "open":
+            p = filedialog.askopenfilename(
+                title="选择视频文件",
+                filetypes=[("视频文件", "*.mp4 *.mkv *.mov *.avi *.flv *.wmv *.ts *.m4v *.webm *.mp3 *.wav *.m4a"), ("所有文件", "*.*")],
+            )
+        elif kind == "open_subs":
+            p = filedialog.askopenfilename(
+                title="选择字幕文件",
+                filetypes=[("字幕文件", "*.srt *.vtt *.ass *.ssa *.txt *.json"), ("所有文件", "*.*")],
+            )
+        elif kind == "save":
+            p = filedialog.asksaveasfilename(
+                title="保存文件",
+                defaultextension=data.get("ext") or "",
+                initialfile=data.get("name") or "",
+                initialdir=data.get("dir") or "",
+                filetypes=data.get("filetypes") or [("所有文件", "*.*")],
+            )
+        else:
+            p = filedialog.askdirectory(title="选择文件夹", initialdir=data.get("dir") or "")
+        root.destroy()
+        return jsonify({"ok": True, "path": p or ""})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.post("/api/reveal")
+def reveal():
+    data = request.get_json(force=True) or {}
+    path = data.get("path") or ""
+    if os.path.isdir(path):
+        os.startfile(path)  # type: ignore[attr-defined]
+    elif os.path.isfile(path):
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+    return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------- transcribe jobs
+
+def _opts_from(data: dict) -> dict:
+    cfg = config.load()
+    opts = {
+        "model": data.get("model") or cfg.get("model") or "large-v3",
+        "language": data.get("language") or cfg.get("language") or "zh",
+        "compute_type": data.get("compute_type") or cfg.get("compute_type") or "int8",
+        "cpu_threads": data.get("cpu_threads") or cfg.get("cpu_threads") or 0,
+        "beam_size": data.get("beam_size") or cfg.get("beam_size") or 5,
+        "vad": data.get("vad", cfg.get("vad", True)),
+        "condition_on_previous_text": data.get("condition_on_previous_text", cfg.get("condition_on_previous_text", True)),
+        "initial_prompt": data.get("initial_prompt", cfg.get("initial_prompt", "")),
+        "auto_split": data.get("auto_split", cfg.get("auto_split", True)),
+        "auto_split_sec": data.get("auto_split_sec", cfg.get("auto_split_sec", 8.0)),
+    }
+    return opts
+
+
+def _transcribe_worker(job: Job, video: str, opts: dict):
+    wav = os.path.join(paths.TEMP_DIR, f"asr_{job.id}.wav")
+    try:
+        job.progress(0.01, "读取音轨…")
+        info = media.probe(video)
+        duration = float(info.get("duration") or 0)
+        if not info.get("has_audio"):
+            raise RuntimeError("该文件没有音频轨")
+        media.extract_wav(video, wav)
+        if job.cancel.is_set():
+            raise RuntimeError("cancelled")
+        job.progress(0.04, "加载模型…")
+        count = [0]
+
+        def on_segment(cue):
+            count[0] += 1
+            job.emit({"type": "segment", "cue": cue})
+            if duration:
+                job.progress(0.05 + 0.93 * min(1.0, cue["end"] / duration), f"已识别 {count[0]} 句")
+
+        job.log(f"模型 {opts['model']}｜语言 {opts['language']}｜{duration:.1f}s 音频")
+        result = asr.transcribe(wav, opts, on_segment=on_segment, cancel=job.cancel)
+        if job.cancel.is_set():
+            raise RuntimeError("cancelled")
+        cues = result["cues"]
+        if opts.get("auto_split", True):
+            cues = subtitles.split_long(cues, float(opts.get("auto_split_sec") or 8.0), 26)
+        job.progress(1.0, "识别完成")
+        job.done(
+            cues=cues,
+            language=result.get("language"),
+            language_probability=result.get("language_probability"),
+            duration=duration,
+            media=info,
+        )
+    except Exception as e:
+        job.error("已取消" if str(e) == "cancelled" else str(e))
+    finally:
+        try:
+            if os.path.isfile(wav):
+                os.remove(wav)
+        except Exception:
+            pass
+
+
+@app.post("/api/jobs/transcribe")
+def start_transcribe():
+    data = request.get_json(force=True) or {}
+    video = data.get("path") or ""
+    if not os.path.isfile(video):
+        return jsonify({"ok": False, "error": "视频不存在"}), 400
+    mid = (data.get("model") or config.load().get("model") or "large-v3")
+    if not models_registry.is_installed(mid):
+        return jsonify({"ok": False, "error": f"模型 {mid} 未安装，请先在「模型」里下载"}), 400
+    opts = _opts_from(data)
+    job = _start(_transcribe_worker, video, opts, kind="transcribe")
+    return jsonify({"ok": True, "job": job.id})
+
+
+def _retranscribe_worker(job: Job, video: str, start: float, end: float, opts: dict, prompt: str):
+    wav = os.path.join(paths.TEMP_DIR, f"clip_{job.id}.wav")
+    try:
+        pad = 0.35
+        s = max(0.0, start - pad)
+        e = max(s + 0.6, end + pad)
+        job.progress(0.05, "截取音频…")
+        media.extract_wav(video, wav, start=s, end=e)
+        if job.cancel.is_set():
+            raise RuntimeError("cancelled")
+        o = dict(opts)
+        if prompt:
+            o["initial_prompt"] = prompt
+        o["condition_on_previous_text"] = False
+        o["vad"] = False
+        job.progress(0.2, "重新识别…")
+        res = asr.transcribe(wav, o, cancel=job.cancel)
+        cues = res["cues"]
+        for c in cues:
+            c["start"] = round(c["start"] + s, 3)
+            c["end"] = round(c["end"] + s, 3)
+        text = "".join(c["text"] for c in cues).strip()
+        job.done(text=text, cues=cues, start=s, end=e)
+    except Exception as e:
+        job.error("已取消" if str(e) == "cancelled" else str(e))
+    finally:
+        try:
+            if os.path.isfile(wav):
+                os.remove(wav)
+        except Exception:
+            pass
+
+
+@app.post("/api/jobs/retranscribe")
+def start_retranscribe():
+    data = request.get_json(force=True) or {}
+    video = data.get("path") or ""
+    if not os.path.isfile(video):
+        return jsonify({"ok": False, "error": "视频不存在"}), 400
+    opts = _opts_from(data)
+    job = _start(
+        _retranscribe_worker, video,
+        float(data.get("start") or 0), float(data.get("end") or 0),
+        opts, data.get("prompt") or "", kind="retranscribe",
+    )
+    return jsonify({"ok": True, "job": job.id})
+
+
+# ---------------------------------------------------------------- burn / export / models / ai
+
+def _burn_worker(job: Job, video: str, cues: list, out: str, style: dict, bilingual: bool, soft: bool):
+    srt_path = os.path.join(paths.TEMP_DIR, f"burn_{job.id}.srt")
+    try:
+        with open(srt_path, "w", encoding="utf-8-sig") as f:
+            f.write(subtitles.to_srt(cues, bilingual))
+        info = media.probe(video)
+        job.progress(0.01, "开始合成…")
+        media.burn(video, srt_path, out, style, float(info.get("duration") or 0),
+                   progress=lambda p: job.progress(p, "合成中…"), cancel=job.cancel, soft=soft)
+        job.done(path=out)
+    except Exception as e:
+        job.error("已取消" if str(e) == "cancelled" else str(e))
+    finally:
+        try:
+            os.remove(srt_path)
+        except Exception:
+            pass
+
+
+@app.post("/api/jobs/burn")
+def start_burn():
+    data = request.get_json(force=True) or {}
+    video = data.get("path") or ""
+    out = data.get("out") or ""
+    cues = data.get("cues") or []
+    if not os.path.isfile(video):
+        return jsonify({"ok": False, "error": "视频不存在"}), 400
+    if not cues:
+        return jsonify({"ok": False, "error": "没有字幕内容"}), 400
+    if not out:
+        return jsonify({"ok": False, "error": "请指定输出文件"}), 400
+    cfg = config.load()
+    style = {**cfg.get("burn", {}), **(data.get("style") or {})}
+    job = _start(_burn_worker, video, cues, out, style,
+                 bool(data.get("bilingual")), bool(style.get("soft")), kind="burn")
+    return jsonify({"ok": True, "job": job.id})
+
+
+@app.post("/api/import")
+def import_subtitle():
+    data = request.get_json(force=True) or {}
+    path = data.get("path") or ""
+    if not os.path.isfile(path):
+        return jsonify({"ok": False, "error": f"文件不存在: {path}"}), 400
+    try:
+        cues = subtitles.load_subtitle_file(path)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True, "cues": cues, "count": len(cues)})
+
+
+@app.post("/api/export")
+def do_export():
+    data = request.get_json(force=True) or {}
+    cues = data.get("cues") or []
+    fmt = (data.get("format") or "srt").lower()
+    out = data.get("path") or ""
+    if not out:
+        return jsonify({"ok": False, "error": "请指定输出路径"}), 400
+    opts = dict(data.get("options") or {})
+    if fmt == "docx":
+        opts = {**config.load().get("docx", {}), **opts}
+    try:
+        subtitles.export(cues, out, fmt, opts)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True, "path": out})
+
+
+def _model_worker(job: Job, mid: str):
+    try:
+        def prog(stage, done, total):
+            if stage == "download":
+                job.progress(done / max(1, total), f"下载中 {done/1048576:.1f}/{total/1048576:.1f} MB")
+            else:
+                job.progress(1.0, "完成")
+
+        path = models_registry.download(mid, prog, cancel=job.cancel)
+        job.done(path=path)
+    except Exception as e:
+        job.error("已取消" if str(e) == "cancelled" else str(e))
+
+
+@app.post("/api/jobs/model")
+def start_model_download():
+    data = request.get_json(force=True) or {}
+    mid = data.get("id") or ""
+    if not models_registry.by_id(mid):
+        return jsonify({"ok": False, "error": "未知模型"}), 400
+    job = _start(_model_worker, mid, kind="model")
+    return jsonify({"ok": True, "job": job.id})
+
+
+@app.post("/api/model/remove")
+def remove_model():
+    data = request.get_json(force=True) or {}
+    models_registry.remove_model(data.get("id") or "")
+    return jsonify({"ok": True})
+
+
+def _ai_worker(job: Job, cues: list, cfg: dict, mode: str, target: str, start: int, end: int):
+    try:
+        result = ai_mod.process(
+            cues, cfg, mode=mode, target_lang=target, start_index=start, end_index=end,
+            progress=lambda p, n, t: job.progress(p, f"AI 处理中 {n}/{t}"),
+        )
+        job.done(items={str(k): v for k, v in result.items()})
+    except Exception as e:
+        job.error(str(e))
+
+
+@app.post("/api/jobs/ai")
+def start_ai():
+    data = request.get_json(force=True) or {}
+    cfg = {**config.load().get("ai", {}), **(data.get("ai") or {})}
+    cues = data.get("cues") or []
+    if not cues:
+        return jsonify({"ok": False, "error": "没有字幕"}), 400
+    mode = data.get("mode") or "polish"
+    job = _start(_ai_worker, cues, cfg, mode, data.get("target_lang") or "English",
+                 int(data.get("start") or 0), int(data.get("end") if data.get("end") is not None else len(cues)),
+                 kind="ai")
+    return jsonify({"ok": True, "job": job.id})
+
+
+@app.post("/api/ai/test")
+def ai_test():
+    cfg = {**config.load().get("ai", {}), **(request.get_json(force=True) or {}).get("ai", {})}
+    try:
+        return jsonify({"ok": True, "reply": ai_mod.test(cfg)})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+# ---------------------------------------------------------------- jobs plumbing
+
+@app.get("/api/jobs/<job_id>/stream")
+def job_stream(job_id):
+    job = JOBS.get(job_id)
+    if not job:
+        return jsonify({"ok": False, "error": "job 不存在"}), 404
+    return _sse(job)
+
+
+@app.post("/api/jobs/<job_id>/cancel")
+def job_cancel(job_id):
+    job = JOBS.get(job_id)
+    if not job:
+        return jsonify({"ok": False, "error": "job 不存在"}), 404
+    job.cancel.set()
+    return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------- project files
+
+@app.post("/api/project/save")
+def project_save():
+    data = request.get_json(force=True) or {}
+    video = data.get("path") or ""
+    project = data.get("project") or {}
+    if not video:
+        return jsonify({"ok": False, "error": "缺少视频路径"}), 400
+    out = os.path.splitext(video)[0] + ".ssub.json"
+    try:
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(project, f, ensure_ascii=False, indent=1)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True, "path": out})
+
+
+@app.get("/api/project/load")
+def project_load():
+    video = request.args.get("path", "")
+    if not video:
+        return jsonify({"ok": False}), 400
+    p = os.path.splitext(video)[0] + ".ssub.json"
+    if not os.path.isfile(p):
+        return jsonify({"ok": True, "project": None})
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            return jsonify({"ok": True, "project": json.load(f), "path": p})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.get("/")
+def index():
+    return send_file(os.path.join(paths.STATIC_DIR, "index.html"))

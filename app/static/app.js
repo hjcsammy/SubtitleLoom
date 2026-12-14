@@ -1,0 +1,1278 @@
+/* SubtitleStudio front-end */
+'use strict';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const S = {
+  cfg: null,
+  models: [],
+  info: null,
+  path: '',
+  cues: [],
+  sel: new Set(),
+  active: -1,
+  filter: 'all',
+  q: '',
+  loop: false,
+  follow: true,
+  undo: [],
+  redo: [],
+  dirty: false,
+  job: null,
+  rows: new Map(),
+};
+
+/* ------------------------------------------------------------------ helpers */
+
+function fmt(t, sep = '.') {
+  t = Math.max(0, Number(t) || 0);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = Math.floor(t % 60);
+  const ms = Math.round((t - Math.floor(t)) * 1000);
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  return `${p(h)}:${p(m)}:${p(s)}${sep}${p(ms, 3)}`;
+}
+
+function fmtShort(t) {
+  const m = Math.floor(t / 60), s = Math.floor(t % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function parseTime(text) {
+  text = String(text || '').trim().replace(',', '.');
+  if (!text) return NaN;
+  if (/^\d+(\.\d+)?$/.test(text)) return parseFloat(text);
+  const m = text.match(/^(\d+):(\d+)(?::(\d+))?(?:\.(\d+))?$/);
+  if (!m) return NaN;
+  let h = 0, mi = 0, s = 0, frac = 0;
+  if (m[3] !== undefined) { h = +m[1]; mi = +m[2]; s = +m[3]; }
+  else { mi = +m[1]; s = +m[2]; }
+  frac = m[4] ? +('0.' + m[4]) : 0;
+  return h * 3600 + mi * 60 + s + frac;
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
+  const r = await fetch(path, opt);
+  let data = null;
+  try { data = await r.json(); } catch (e) { data = { ok: false, error: '服务无响应' }; }
+  if (!r.ok && data && !data.error) data.error = 'HTTP ' + r.status;
+  return data;
+}
+
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, kind === 'err' ? 6000 : 3200);
+  setTimeout(() => el.remove(), kind === 'err' ? 6600 : 3800);
+}
+
+function setStatus(msg) { $('#sbMsg').textContent = msg; }
+
+function stats() {
+  const cues = S.cues;
+  const chars = cues.reduce((n, c) => n + (c.text || '').length, 0);
+  const low = cues.filter(c => isLow(c)).length;
+  const dur = cues.length ? cues[cues.length - 1].end : 0;
+  $('#stCount').textContent = cues.length;
+  $('#stChars').textContent = chars;
+  $('#stLow').textContent = low;
+  $('#stDur').textContent = fmtShort(dur);
+}
+
+function isLow(c) {
+  return (c.conf !== undefined && c.conf !== null && c.conf < -0.75) || (c.end - c.start) < 0.35;
+}
+
+/* ------------------------------------------------------------ undo / dirty */
+
+function snapshot() {
+  S.undo.push(JSON.stringify(S.cues));
+  if (S.undo.length > 60) S.undo.shift();
+  S.redo.length = 0;
+}
+
+function undo() {
+  if (!S.undo.length) return;
+  S.redo.push(JSON.stringify(S.cues));
+  S.cues = JSON.parse(S.undo.pop());
+  S.sel.clear();
+  renderCues(); stats(); markDirty();
+}
+
+function redo() {
+  if (!S.redo.length) return;
+  S.undo.push(JSON.stringify(S.cues));
+  S.cues = JSON.parse(S.redo.pop());
+  S.sel.clear();
+  renderCues(); stats(); markDirty();
+}
+
+let saveTimer = null;
+function markDirty() {
+  S.dirty = true;
+  $('#sbSave').textContent = '未保存';
+  if (S.cfg?.ui?.autosave !== false) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveProject, 1800);
+  }
+}
+
+async function saveProject() {
+  if (!S.path || !S.cues.length) return;
+  const r = await api('/api/project/save', {
+    path: S.path,
+    project: { cues: S.cues, savedAt: Date.now(), model: $('#selModel').value, language: $('#selLang').value, info: S.info },
+  });
+  if (r.ok) { S.dirty = false; $('#sbSave').textContent = '已自动保存'; }
+}
+
+/* --------------------------------------------------------------- rendering */
+
+function filtered() {
+  const q = S.q.trim().toLowerCase();
+  return S.cues
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => {
+      if (S.filter === 'low' && !isLow(c)) return false;
+      if (S.filter === 'num' && !/[0-9]/.test(c.text || '')) return false;
+      if (S.filter === 'long' && (c.end - c.start) < 9) return false;
+      if (q && !(c.text || '').toLowerCase().includes(q) && !(c.text2 || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+}
+
+function renderCues() {
+  const box = $('#cues');
+  box.innerHTML = '';
+  S.rows.clear();
+  const list = filtered();
+  if (!list.length) {
+    const d = document.createElement('div');
+    d.className = 'hint';
+    d.style.padding = '30px';
+    d.style.textAlign = 'center';
+    d.textContent = S.cues.length ? '没有符合筛选条件的字幕' : '还没有字幕。打开视频后点右上角「开始识别」。';
+    box.appendChild(d);
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const { c, i } of list) frag.appendChild(cueRow(c, i));
+  box.appendChild(frag);
+  const cnt = $('#tbCount');
+  if (cnt) cnt.textContent = `${list.length} / ${S.cues.length} 条`;
+  updateActiveRow();
+}
+
+function cueRow(c, i) {
+  const row = document.createElement('div');
+  row.className = 'cue' + (isLow(c) ? ' lowconf' : '');
+  row.dataset.i = i;
+
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.className = 'cb';
+  cb.checked = S.sel.has(i);
+  cb.addEventListener('click', e => {
+    e.stopPropagation();
+    if (cb.checked) S.sel.add(i); else S.sel.delete(i);
+    row.classList.toggle('sel', cb.checked);
+    setStatus(`已选中 ${S.sel.size} 条`);
+  });
+
+  const time = document.createElement('div');
+  time.className = 'time';
+  const b1 = document.createElement('b');
+  b1.textContent = fmt(c.start).slice(0, 12);
+  const b2 = document.createElement('span');
+  b2.textContent = (c.end - c.start).toFixed(1) + 's';
+  time.append(b1, b2);
+  time.title = '点击跳到这一句，双击修改时间码';
+  time.addEventListener('click', e => { e.stopPropagation(); selectCue(i); });
+  time.addEventListener('dblclick', e => { e.stopPropagation(); editTime(row, i); });
+  time.addEventListener('mouseenter', e => showThumb(e, c.start));
+  time.addEventListener('mousemove', moveThumb);
+  time.addEventListener('mouseleave', hideThumb);
+
+  const txt = document.createElement('div');
+  txt.className = 'txt';
+  txt.dataset.i = i;
+  if (c.edited) { const dot = document.createElement('span'); dot.textContent = '✎ '; dot.style.color = '#6f8fb8'; dot.style.fontSize = '11px'; txt.appendChild(dot); }
+  const t1 = document.createElement('span');
+  t1.textContent = c.text || '';
+  txt.appendChild(t1);
+  if (c.text2) {
+    const t2 = document.createElement('span');
+    t2.className = 't2';
+    t2.textContent = c.text2;
+    txt.appendChild(t2);
+  }
+  txt.addEventListener('click', () => { if (S.active !== i) selectCue(i); });
+  txt.addEventListener('dblclick', () => startEdit(i, txt));
+
+  const conf = document.createElement('div');
+  conf.className = 'conf';
+  conf.textContent = c.conf === undefined || c.conf === null ? '' : Number(c.conf).toFixed(2);
+  conf.title = '置信度（越接近 0 越可靠）';
+
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  acts.append(
+    miniBtn('▶', '试听这一句', () => playCue(i)),
+    miniBtn('↻', '重新识别这一句', () => redoCue(i)),
+    miniBtn('✂', '从中间拆成两句（按标点自动）', () => splitCue(i)),
+    miniBtn('✕', '删除', () => delCue(i)),
+  );
+
+  row.append(cb, time, txt, conf, acts);
+  S.rows.set(i, row);
+  return row;
+}
+
+function miniBtn(label, title, fn) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.title = title;
+  b.addEventListener('click', e => { e.stopPropagation(); fn(); });
+  return b;
+}
+
+function selectCue(i, seek = true) {
+  S.active = i;
+  updateActiveRow();
+  if (seek) seekTo(S.cues[i].start + 0.02);
+}
+
+function updateActiveRow() {
+  for (const [i, row] of S.rows) row.classList.toggle('active', i === S.active);
+  if (S.follow && S.active >= 0) {
+    const row = S.rows.get(S.active);
+    if (row) {
+      const box = $('#cues');
+      const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
+      if (r.top < b.top + 40 || r.bottom > b.bottom - 40) {
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ player */
+
+const video = $('#video');
+
+function seekTo(t) {
+  if (!video.duration) return;
+  video.currentTime = Math.min(Math.max(0, t), video.duration - 0.05);
+}
+
+function playCue(i) {
+  const c = S.cues[i];
+  if (!c) return;
+  seekTo(c.start);
+  video.play();
+  if (S.loop) {
+    const stop = () => {
+      if (video.currentTime >= c.end + 0.15) { video.pause(); video.removeEventListener('timeupdate', stop); }
+    };
+    video.addEventListener('timeupdate', stop);
+  }
+}
+
+function activeIndexAt(t) {
+  const cues = S.cues;
+  if (S._lastHit !== undefined) {
+    const c = cues[S._lastHit];
+    if (c && t >= c.start && t <= c.end) return S._lastHit;
+  }
+  if (S.active >= 0) {
+    const c = cues[S.active];
+    if (c && t >= c.start && t <= c.end) return S.active;
+  }
+  for (let i = 0; i < cues.length; i++) {
+    if (t >= cues[i].start && t <= cues[i].end) { S._lastHit = i; return i; }
+    if (cues[i].start > t) break;
+  }
+  return -1;
+}
+
+function updateCaption() {
+  const t = video.currentTime || 0;
+  const i = activeIndexAt(t);
+  if (i !== S.active) {
+    S.active = i;
+    updateActiveRow();
+  }
+  const cap = $('#capText');
+  const c = S.cues[i];
+  if (c && (c.text || c.text2)) {
+    const vh = video.clientHeight || 480;
+    const st = S.cfg?.burn || {};
+    const size = Math.max(10, Math.round((st.size || 22) * vh / 720));
+    cap.style.fontSize = size + 'px';
+    cap.style.color = st.color || '#fff';
+    cap.style.setProperty('--outline', st.outline_color || '#000');
+    $('#overlay').style.bottom = Math.round((st.margin_v || 36) * vh / 720) + 'px';
+    cap.textContent = c.text || '';
+    if (c.text2) {
+      const t2 = document.createElement('span');
+      t2.className = 'tr';
+      t2.textContent = c.text2;
+      cap.appendChild(t2);
+    }
+    $('#overlay').style.display = 'flex';
+  } else {
+    $('#overlay').style.display = 'none';
+  }
+  if (video.duration) {
+    $('#timeLabel').textContent = `${fmt(t).slice(0, 8)} / ${fmt(video.duration).slice(0, 8)}`;
+    $('#seek').value = String(Math.round((t / video.duration) * 1000));
+  }
+}
+
+function bindPlayer() {
+  video.addEventListener('timeupdate', updateCaption);
+  video.addEventListener('loadedmetadata', () => {
+    $('#seek').max = '1000';
+    updateCaption();
+  });
+  video.addEventListener('play', () => { $('#btnPlay').textContent = '⏸'; });
+  video.addEventListener('pause', () => { $('#btnPlay').textContent = '▶'; });
+  $('#btnPlay').addEventListener('click', () => { video.paused ? video.play() : video.pause(); });
+  $('#seek').addEventListener('input', e => {
+    if (video.duration) video.currentTime = (Number(e.target.value) / 1000) * video.duration;
+  });
+  $('#selSpeed').addEventListener('change', e => { video.playbackRate = Number(e.target.value); });
+  $('#btnLoop').addEventListener('click', e => {
+    S.loop = !S.loop;
+    e.target.classList.toggle('on', S.loop);
+    toast(S.loop ? '单句循环已开' : '单句循环已关');
+  });
+  $('#btnPrev').addEventListener('click', () => stepCue(-1));
+  $('#btnNext').addEventListener('click', () => stepCue(1));
+}
+
+function stepCue(dir) {
+  if (!S.cues.length) return;
+  let i = S.active;
+  if (i < 0) i = dir > 0 ? -1 : S.cues.length;
+  i = Math.min(S.cues.length - 1, Math.max(0, i + dir));
+  selectCue(i);
+}
+
+function jumpLow(dir) {
+  if (!S.cues.length) return;
+  const start = S.active < 0 ? (dir > 0 ? -1 : S.cues.length) : S.active;
+  for (let i = start + dir; i >= 0 && i < S.cues.length; i += dir) {
+    if (isLow(S.cues[i])) { selectCue(i); return; }
+  }
+  toast(dir > 0 ? '后面没有低置信度的句子了' : '前面没有低置信度的句子了');
+}
+
+/* ------------------------------------------------------------------ editing */
+
+function startEdit(i, txtEl) {
+  const c = S.cues[i];
+  if (!c) return;
+  txtEl.contentEditable = 'true';
+  txtEl.focus();
+  const range = document.createRange();
+  range.selectNodeContents(txtEl);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+
+  const finish = (commit) => {
+    txtEl.contentEditable = 'false';
+    txtEl.removeEventListener('blur', onBlur);
+    txtEl.removeEventListener('keydown', onKey);
+    if (!commit) { renderCues(); return; }
+    const newText = txtEl.textContent.replace(/\s+$/, '').trim();
+    if (newText && newText !== c.text) {
+      snapshot();
+      c.text = newText;
+      c.edited = true;
+      markDirty();
+    }
+    renderCues();
+  };
+  const onBlur = () => finish(true);
+  const onKey = (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      finish(true);
+      if (i + 1 < S.cues.length) selectCue(i + 1);
+    }
+  };
+  txtEl.addEventListener('blur', onBlur);
+  txtEl.addEventListener('keydown', onKey);
+}
+
+function editTime(row, i) {
+  const c = S.cues[i];
+  const timeCell = row.children[1];
+  if (timeCell.dataset.editing) return;
+  timeCell.dataset.editing = '1';
+  const mk = (val) => {
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = fmt(val).slice(0, 12);
+    inp.style.width = '92px';
+    inp.style.fontSize = '11px';
+    return inp;
+  };
+  const a = mk(c.start), b = mk(c.end);
+  timeCell.innerHTML = '';
+  timeCell.append(a, b);
+  a.focus();
+  a.select();
+  const commit = () => {
+    const ns = parseTime(a.value), ne = parseTime(b.value);
+    timeCell.removeAttribute('data-editing');
+    if (!isNaN(ns) && !isNaN(ne) && ne > ns) {
+      snapshot();
+      c.start = ns; c.end = ne;
+      sortCues();
+      markDirty();
+    }
+    renderCues();
+  };
+  const cancel = () => { timeCell.removeAttribute('data-editing'); renderCues(); };
+  [a, b].forEach(inp => {
+    inp.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+    });
+  });
+  b.addEventListener('blur', () => setTimeout(() => { if (timeCell.contains(document.activeElement) === false) commit(); }, 120));
+}
+
+function sortCues() {
+  S.cues.sort((x, y) => x.start - y.start);
+  S.cues.forEach((c, i) => { c.index = i; });
+  fixOverlaps();
+}
+
+function fixOverlaps() {
+  for (let i = 1; i < S.cues.length; i++) {
+    if (S.cues[i].start < S.cues[i - 1].end - 0.02) {
+      S.cues[i].start = S.cues[i - 1].end;
+      if (S.cues[i].end <= S.cues[i].start) S.cues[i].end = S.cues[i].start + 0.5;
+    }
+  }
+}
+
+function delCue(i) {
+  snapshot();
+  S.cues.splice(i, 1);
+  S.sel.clear();
+  renderCues(); stats(); markDirty();
+}
+
+function splitCue(i) {
+  const c = S.cues[i];
+  if (!c) return;
+  const parts = splitText(c.text || '');
+  if (parts.length < 2) { toast('这一句没有可拆分的位置', 'err'); return; }
+  snapshot();
+  const dur = c.end - c.start;
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  let t0 = c.start;
+  const made = parts.map(p => {
+    const d = Math.max(0.8, dur * p.length / total);
+    const cue = { ...c, start: t0, end: Math.min(c.end, t0 + d), text: p };
+    t0 += d;
+    return cue;
+  });
+  made[made.length - 1].end = c.end;
+  S.cues.splice(i, 1, ...made);
+  renderCues(); stats(); markDirty();
+}
+
+function splitText(text) {
+  const parts = [];
+  let cur = '';
+  for (const ch of text) {
+    cur += ch;
+    if ('，。；！？、,.;!?'.includes(ch) && cur.length >= 6) { parts.push(cur); cur = ''; }
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts.filter(p => p.trim()).map(p => p.trim());
+}
+
+function mergeSelected() {
+  const idx = [...S.sel].sort((a, b) => a - b);
+  if (idx.length < 2) { toast('至少勾选两条相邻字幕', 'err'); return; }
+  snapshot();
+  const first = idx[0], last = idx[idx.length - 1];
+  const group = S.cues.slice(first, last + 1);
+  const merged = {
+    start: group[0].start,
+    end: group[group.length - 1].end,
+    text: group.map(c => c.text).join(''),
+    conf: Math.min(...group.map(c => c.conf ?? -1)),
+    edited: true,
+  };
+  S.cues.splice(first, last - first + 1, merged);
+  S.sel.clear();
+  renderCues(); stats(); markDirty();
+}
+
+/* -------------------------------------------------------------- thumbnails */
+
+let thumbTimer = null;
+function showThumb(e, t) {
+  if (!S.path) return;
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => {
+    const img = $('#thumbImg');
+    img.src = `/api/thumb?path=${encodeURIComponent(S.path)}&t=${t.toFixed(2)}&w=260&_=${Date.now()}`;
+    $('#thumbPop').style.display = 'block';
+    moveThumb(e);
+  }, 160);
+}
+function moveThumb(e) {
+  const pop = $('#thumbPop');
+  pop.style.left = Math.min(window.innerWidth - 270, e.clientX + 14) + 'px';
+  pop.style.top = Math.max(10, e.clientY - 120) + 'px';
+}
+function hideThumb() { clearTimeout(thumbTimer); $('#thumbPop').style.display = 'none'; }
+
+/* ------------------------------------------------------------------- video */
+
+async function openSubtitle(path) {
+  if (!path) {
+    if (window.pywebview?.api?.open_subtitle) path = await window.pywebview.api.open_subtitle();
+    else {
+      const r = await api('/api/dialog', { kind: 'open_subs' });
+      path = r.path || '';
+    }
+  }
+  if (!path) return;
+  const r = await api('/api/import', { path });
+  if (!r.ok) { toast('导入失败：' + r.error, 'err'); return; }
+  if (!r.cues || !r.cues.length) { toast('这个文件里没解析到字幕（支持 SRT / VTT / ASS / TXT）', 'err'); return; }
+  snapshot();
+  S.cues = r.cues;
+  S.sel.clear();
+  renderCues(); stats(); markDirty();
+  toast(`已导入 ${r.cues.length} 条字幕`, 'ok');
+}
+
+async function openVideo(path) {
+  if (!path) return;
+  setStatus('读取媒体信息…');
+  const r = await api('/api/probe', { path });
+  if (!r.ok) { toast(r.error || '打开失败', 'err'); return; }
+  S.path = path;
+  S.info = r.info;
+  $('#videoPath').textContent = path;
+  $('#videoPath').title = path;
+  $('#playerEmpty').style.display = 'none';
+  video.style.display = 'block';
+  video.src = '/api/media?path=' + encodeURIComponent(path) + '&v=' + Date.now();
+  video.load();
+  setStatus(`已打开：${r.info.width}×${r.info.height} · ${fmtShort(r.info.duration)}`);
+  S.cfg.ui.last_video = path;
+  api('/api/config', { ...S.cfg, ui: S.cfg.ui });
+
+  const p = await api('/api/project/load?path=' + encodeURIComponent(path));
+  if (p.ok && p.project && (p.project.cues || []).length) {
+    S.cues = p.project.cues;
+    S.undo.length = 0; S.redo.length = 0;
+    if (p.project.model) $('#selModel').value = p.project.model;
+    if (p.project.language) $('#selLang').value = p.project.language;
+    renderCues(); stats();
+    toast(`已恢复上次的工程：${S.cues.length} 条字幕`, 'ok');
+  } else {
+    S.cues = [];
+    renderCues(); stats();
+  }
+}
+
+/* -------------------------------------------------------------------- jobs */
+
+function openJobModal(title) {
+  $('#jobTitle').textContent = title;
+  $('#jobBar').style.width = '0%';
+  $('#jobText').textContent = '准备中…';
+  $('#jobLog').textContent = '';
+  $('#jobCancel').style.display = '';
+  $('#jobCancel').disabled = false;
+  $('#jobClose').disabled = true;
+  $('#mJob').classList.add('show');
+}
+
+function jobLog(line) {
+  const box = $('#jobLog');
+  box.textContent += (box.textContent ? '\n' : '') + line;
+  box.scrollTop = box.scrollHeight;
+}
+
+function startJob(endpoint, payload, opts = {}) {
+  return new Promise(async (resolve, reject) => {
+    const r = await api(endpoint, payload);
+    if (!r.ok || !r.job) {
+      toast(r.error || '无法启动任务', 'err');
+      reject(new Error(r.error || '无法启动任务'));
+      return;
+    }
+    openJobModal(opts.title || '处理中…');
+    const es = new EventSource(`/api/jobs/${r.job}/stream`);
+    S.job = { id: r.job, es };
+    let finished = false;
+    const close = () => { try { es.close(); } catch (e) {} S.job = null; };
+    es.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'progress') {
+        $('#jobBar').style.width = Math.round((m.value || 0) * 100) + '%';
+        if (m.text) { $('#jobText').textContent = m.text; }
+      } else if (m.type === 'log') {
+        jobLog(m.text);
+      } else if (m.type === 'segment') {
+        if (opts.onSegment) opts.onSegment(m.cue);
+      } else if (m.type === 'done') {
+        finished = true;
+        $('#jobBar').style.width = '100%';
+        $('#jobText').textContent = '完成';
+        $('#jobCancel').style.display = 'none';
+        $('#jobClose').disabled = false;
+        close();
+        resolve(m.data || {});
+      } else if (m.type === 'error') {
+        finished = true;
+        $('#jobText').textContent = '出错：' + m.message;
+        jobLog(m.message);
+        $('#jobCancel').style.display = 'none';
+        $('#jobClose').disabled = false;
+        close();
+        reject(new Error(m.message));
+      }
+    };
+    es.onerror = () => {
+      if (!finished) { close(); reject(new Error('连接中断')); }
+    };
+  });
+}
+
+async function cancelJob() {
+  if (!S.job) return;
+  await api(`/api/jobs/${S.job.id}/cancel`, {});
+  setStatus('正在取消…');
+}
+
+/* --------------------------------------------------------------------- ASR */
+
+async function doTranscribe() {
+  if (!S.path) { toast('请先打开视频', 'err'); return; }
+  const model = $('#selModel').value;
+  const installedList = S.models.filter(m => m.installed);
+  if (!installedList.length) { toast('还没有下载模型，先选一个下载吧', 'err'); renderModels(); $('#mModels').classList.add('show'); return; }
+  if (!model) { toast('请先选择模型', 'err'); return; }
+  const installed = (S.models.find(m => m.id === model) || {}).installed;
+  if (!installed) { toast('该模型还没下载，请到「模型」里下载', 'err'); return; }
+
+  const cues = [];
+  const body = { path: S.path, model, language: $('#selLang').value };
+  setStatus('语音识别中…');
+  try {
+    const data = await startJob('/api/jobs/transcribe', body, {
+      title: '语音识别',
+      onSegment: (cue) => {
+        cues.push(cue);
+        if (cues.length % 3 === 0 || cues.length < 5) {
+          S.cues = cues.slice();
+          renderCues(); stats();
+        }
+      },
+    });
+    S.cues = (data.cues || cues).slice();
+    S.undo.length = 0; S.redo.length = 0;
+    renderCues(); stats(); markDirty();
+    toast(`识别完成：${S.cues.length} 条字幕（语言 ${data.language || '?'}）`, 'ok');
+    setStatus('识别完成');
+  } catch (e) {
+    setStatus('识别失败');
+    toast('识别失败：' + e.message, 'err');
+  }
+}
+
+async function redoSelection() {
+  if (!S.path || !S.cues.length) return;
+  const idx = [...S.sel].sort((a, b) => a - b);
+  if (!idx.length) { toast('先勾选要重识别的字幕（可多选）', 'err'); return; }
+  const first = idx[0], last = idx[idx.length - 1];
+  const start = S.cues[first].start, end = S.cues[last].end;
+  const ctx = [];
+  if (first > 0) ctx.push(S.cues[first - 1].text);
+  if (last + 1 < S.cues.length) ctx.push(S.cues[last + 1].text);
+  try {
+    const data = await startJob('/api/jobs/retranscribe', {
+      path: S.path, start, end, model: $('#selModel').value,
+      language: $('#selLang').value, prompt: ctx.join(''),
+    }, { title: `重识别 ${idx.length} 句` });
+    const got = (data.cues || []).filter(c => c.text);
+    if (!got.length) { toast('这一段没识别出内容', 'err'); return; }
+    snapshot();
+    S.cues.splice(first, last - first + 1, ...got.map(c => ({ ...c, edited: true })));
+    S.sel.clear();
+    fixOverlaps();
+    renderCues(); stats(); markDirty();
+    toast(`已替换为 ${got.length} 条字幕`, 'ok');
+  } catch (e) {
+    toast('重识别失败：' + e.message, 'err');
+  }
+}
+
+async function redoCue(i) {
+  const c = S.cues[i];
+  if (!c || !S.path) return;
+  const model = $('#selModel').value;
+  const ctx = [];
+  for (let k = Math.max(0, i - 2); k <= Math.min(S.cues.length - 1, i + 2); k++) {
+    if (k !== i) ctx.push(S.cues[k].text);
+  }
+  const prompt = ctx.join('');
+  setStatus(`重新识别第 ${i + 1} 句…`);
+  try {
+    const data = await startJob('/api/jobs/retranscribe', {
+      path: S.path, start: c.start, end: c.end, model,
+      language: $('#selLang').value, prompt,
+    }, { title: `重新识别（第 ${i + 1} 句）` });
+    if (data.text) {
+      snapshot();
+      S.cues[i].text = data.text;
+      S.cues[i].edited = true;
+      if (data.cues && data.cues.length) S.cues[i].conf = Math.min(...data.cues.map(x => x.conf));
+      renderCues(); markDirty();
+      toast('已用重新识别的结果替换', 'ok');
+    }
+    setStatus('就绪');
+  } catch (e) {
+    toast('重新识别失败：' + e.message, 'err');
+  }
+}
+
+/* ------------------------------------------------------------------ export */
+
+function defaultDir() {
+  if (!S.path) return '';
+  return S.path.replace(/[\\/][^\\/]+$/, '');
+}
+
+function baseName() {
+  if (!S.path) return 'subtitle';
+  return S.path.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
+}
+
+function openExport() {
+  if (!S.cues.length) { toast('还没有字幕', 'err'); return; }
+  $('#exDir').value = S.cfg.output_dir || defaultDir();
+  $('#exName').value = baseName();
+  $('#exBilingual').checked = S.cues.some(c => c.text2);
+  $('#exTime').checked = false;
+  $('#exPreview').textContent = `共 ${S.cues.length} 条，将导出为 ${$('#exFormat').value.toUpperCase()}`;
+  $('#mExport').classList.add('show');
+}
+
+async function doExport(openAfter) {
+  const fmt = $('#exFormat').value;
+  const dir = $('#exDir').value.trim() || defaultDir();
+  const name = ($('#exName').value.trim() || baseName());
+  const out = `${dir}\\${name}.${fmt}`;
+  const opts = { bilingual: $('#exBilingual').checked, with_time: $('#exTime').checked, title: S.cfg.docx?.title || name };
+  const r = await api('/api/export', { cues: S.cues, format: fmt, path: out, options: opts });
+  if (!r.ok) { toast('导出失败：' + r.error, 'err'); return; }
+  toast('已导出：' + r.path, 'ok');
+  $('#mExport').classList.remove('show');
+  if (openAfter) await api('/api/reveal', { path: r.path });
+}
+
+async function pickSave(ext, name) {
+  if (window.pywebview?.api?.save_as) {
+    return await window.pywebview.api.save_as(ext, name, S.cfg.output_dir || defaultDir());
+  }
+  const r = await api('/api/dialog', { kind: 'save', ext, name: `${name}.${ext}`, dir: S.cfg.output_dir || defaultDir() });
+  return r.path || '';
+}
+
+/* -------------------------------------------------------------------- burn */
+
+function openBurn() {
+  if (!S.cues.length) { toast('还没有字幕', 'err'); return; }
+  const st = S.cfg.burn || {};
+  $('#bnOut').value = `${defaultDir()}\\${baseName()}_字幕.mp4`;
+  $('#bnColor').value = st.color || '#FFFFFF';
+  $('#bnSize').value = st.size || 22;
+  $('#bnOutline').value = st.outline ?? 2;
+  $('#bnMargin').value = st.margin_v ?? 36;
+  $('#bnBilingual').checked = false;
+  $('#bnSoft').checked = !!st.soft;
+  $('#mBurn').classList.add('show');
+}
+
+async function doBurn() {
+  const out = $('#bnOut').value.trim();
+  if (!out) { toast('请填写输出文件', 'err'); return; }
+  const style = {
+    ...S.cfg.burn,
+    color: $('#bnColor').value,
+    size: Number($('#bnSize').value),
+    outline: Number($('#bnOutline').value),
+    margin_v: Number($('#bnMargin').value),
+    soft: $('#bnSoft').checked,
+  };
+  $('#mBurn').classList.remove('show');
+  try {
+    const data = await startJob('/api/jobs/burn', {
+      path: S.path, out, cues: S.cues, style, bilingual: $('#bnBilingual').checked,
+    }, { title: '合成视频' });
+    toast('合成完成：' + data.path, 'ok');
+    await api('/api/reveal', { path: data.path });
+  } catch (e) {
+    toast('合成失败：' + e.message, 'err');
+  }
+}
+
+/* ---------------------------------------------------------------------- AI */
+
+function openAI() {
+  if (!S.cues.length) { toast('还没有字幕', 'err'); return; }
+  const cfg = S.cfg.ai || {};
+  $('#aiStatus').textContent = cfg.api_key
+    ? `当前接口：${cfg.base_url} · ${cfg.model}`
+    : '未配置接口：请到「设置 → AI 接口」填写地址和 Key。';
+  $('#aiTargetRow').style.display = $('#aiMode').value === 'translate' ? '' : 'none';
+  $('#mAI').classList.add('show');
+}
+
+async function doAI() {
+  const mode = $('#aiMode').value;
+  const scope = $('#aiScope').value;
+  const write = $('#aiWrite').value;
+  let start = 0, end = S.cues.length;
+  if (scope === 'cur') {
+    if (S.active < 0) { toast('先点选一句字幕', 'err'); return; }
+    start = S.active; end = S.active + 1;
+  } else if (scope === 'sel') {
+    if (!S.sel.size) { toast('还没有勾选字幕', 'err'); return; }
+    const arr = [...S.sel].sort((a, b) => a - b);
+    start = arr[0]; end = arr[arr.length - 1] + 1;
+  }
+  $('#mAI').classList.remove('show');
+  try {
+    const data = await startJob('/api/jobs/ai', {
+      cues: S.cues, mode, target_lang: $('#aiTarget').value, start, end, ai: S.cfg.ai,
+    }, { title: mode === 'translate' ? 'AI 翻译' : 'AI 校对' });
+    const items = data.items || {};
+    snapshot();
+    let n = 0;
+    for (const [k, v] of Object.entries(items)) {
+      const i = Number(k);
+      if (!S.cues[i] || !v) continue;
+      if (write === 'text2') S.cues[i].text2 = v;
+      else { S.cues[i].text = v; S.cues[i].edited = true; }
+      n++;
+    }
+    renderCues(); stats(); markDirty();
+    toast(`AI 已更新 ${n} 条`, 'ok');
+  } catch (e) {
+    toast('AI 失败：' + e.message, 'err');
+  }
+}
+
+/* ---------------------------------------------------------------- settings */
+
+function fillSettings() {
+  const c = S.cfg;
+  $('#cfgModel').value = c.model;
+  $('#cfgLang').value = c.language;
+  $('#cfgCompute').value = c.compute_type;
+  $('#cfgThreads').value = c.cpu_threads;
+  $('#cfgBeam').value = c.beam_size;
+  $('#cfgVad').checked = !!c.vad;
+  $('#cfgSplit').checked = c.auto_split !== false;
+  $('#cfgCond').checked = !!c.condition_on_previous_text;
+  $('#cfgPrompt').value = c.initial_prompt || '';
+  const b = c.burn || {};
+  $('#cbFont').value = b.font || 'Microsoft YaHei';
+  $('#cbSize').value = b.size || 22;
+  $('#cbColor').value = b.color || '#FFFFFF';
+  $('#cbOutlineColor').value = b.outline_color || '#000000';
+  $('#cbOutline').value = b.outline ?? 2;
+  $('#cbMargin').value = b.margin_v ?? 36;
+  $('#cbAlign').value = String(b.alignment ?? 2);
+  $('#cbBold').checked = !!b.bold;
+  $('#cbCrf').value = b.crf ?? 20;
+  $('#cbPreset').value = b.preset || 'veryfast';
+  $('#cbSoft').checked = !!b.soft;
+  const d = c.docx || {};
+  $('#dxTitle').value = d.title || '';
+  $('#dxFont').value = d.font || '微软雅黑';
+  $('#dxSize').value = d.size || 12;
+  $('#dxSpacing').value = d.line_spacing || 1.5;
+  $('#dxTime').checked = !!d.with_time;
+  $('#dxBilingual').checked = !!d.bilingual;
+  const a = c.ai || {};
+  $('#aiBase').value = a.base_url || '';
+  $('#aiKey').value = a.api_key || '';
+  $('#aiModel').value = a.model || '';
+  $('#aiTemp').value = a.temperature ?? 0.2;
+  $('#aboutText').innerHTML =
+    `字幕工坊 SubtitleStudio 1.0<br>本地离线语音识别（faster-whisper / CTranslate2），无需联网即可识别。<br>` +
+    `数据目录：${S.cfg._data_dir || 'data'}<br>模型目录：${S.cfg._models_dir || 'models'}<br>` +
+    `<br>快捷键：空格 播放/暂停 · ↑↓ 上下句 · Enter 编辑 · Ctrl+Enter 重识别本句 · Ctrl+Z 撤销 · Ctrl+S 保存`;
+}
+
+async function saveSettings() {
+  const cfg = {
+    ...S.cfg,
+    model: $('#cfgModel').value,
+    language: $('#cfgLang').value,
+    compute_type: $('#cfgCompute').value,
+    cpu_threads: Number($('#cfgThreads').value) || 0,
+    beam_size: Number($('#cfgBeam').value) || 5,
+    vad: $('#cfgVad').checked,
+    auto_split: $('#cfgSplit').checked,
+    condition_on_previous_text: $('#cfgCond').checked,
+    initial_prompt: $('#cfgPrompt').value,
+    burn: {
+      ...S.cfg.burn,
+      font: $('#cbFont').value, size: Number($('#cbSize').value), color: $('#cbColor').value,
+      outline_color: $('#cbOutlineColor').value, outline: Number($('#cbOutline').value),
+      margin_v: Number($('#cbMargin').value), alignment: Number($('#cbAlign').value),
+      bold: $('#cbBold').checked, crf: Number($('#cbCrf').value), preset: $('#cbPreset').value,
+      soft: $('#cbSoft').checked,
+    },
+    docx: {
+      ...S.cfg.docx,
+      title: $('#dxTitle').value, font: $('#dxFont').value, size: Number($('#dxSize').value),
+      line_spacing: Number($('#dxSpacing').value), with_time: $('#dxTime').checked,
+      bilingual: $('#dxBilingual').checked,
+    },
+    ai: {
+      ...S.cfg.ai,
+      base_url: $('#aiBase').value.trim(), api_key: $('#aiKey').value.trim(),
+      model: $('#aiModel').value.trim(), temperature: Number($('#aiTemp').value),
+    },
+  };
+  const r = await api('/api/config', cfg);
+  if (r.ok) S.cfg = r.config;
+  $('#selModel').value = S.cfg.model;
+  $('#selLang').value = S.cfg.language;
+  applyPreviewStyle();
+  $('#mSettings').classList.remove('show');
+  toast('设置已保存', 'ok');
+}
+
+function applyPreviewStyle() {
+  const st = S.cfg?.burn || {};
+  $('#capText').style.setProperty('--outline', st.outline_color || '#000');
+}
+
+/* ------------------------------------------------------------------ models */
+
+function renderModels() {
+  const box = $('#modelList');
+  box.innerHTML = '';
+  for (const m of S.models) {
+    const row = document.createElement('div');
+    row.className = 'model-row';
+    const info = document.createElement('div');
+    info.className = 'grow';
+    info.innerHTML = `<b>${m.id}</b> <span class="tag ${m.installed ? 'ok' : 'miss'}">${m.installed ? '已安装' : '未安装'}</span><br><span class="hint">${m.label}</span>`;
+    const btn = document.createElement('button');
+    btn.className = m.installed ? 'sm' : 'sm primary';
+    btn.textContent = m.installed ? '重新下载' : '下载';
+    btn.addEventListener('click', () => downloadModel(m.id, btn));
+    const del = document.createElement('button');
+    del.className = 'sm danger';
+    del.textContent = '删除';
+    del.disabled = !m.installed;
+    del.addEventListener('click', async () => {
+      const yes = await askConfirm('删除模型', `确定删除 ${m.id} 吗？`);
+      if (!yes) return;
+      await api('/api/model/remove', { id: m.id });
+      await refreshState();
+      renderModels();
+    });
+    row.append(info, btn, del);
+    box.appendChild(row);
+  }
+}
+
+async function downloadModel(mid, btn) {
+  btn.disabled = true;
+  try {
+    const data = await startJob('/api/jobs/model', { id: mid }, { title: `下载模型 ${mid}` });
+    toast('模型已就绪：' + data.path, 'ok');
+    await refreshState();
+    renderModels();
+  } catch (e) {
+    toast('下载失败：' + e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* -------------------------------------------------------------- small modal */
+
+function askConfirm(title, message) {
+  return new Promise(resolve => {
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask show';
+    mask.innerHTML = `<div class="modal" style="min-width:380px">
+      <h3></h3><div class="body"><div class="hint"></div></div>
+      <div class="foot"><button data-no>取消</button><button class="primary" data-yes>确定</button></div></div>`;
+    mask.querySelector('h3').textContent = title;
+    mask.querySelector('.hint').textContent = message;
+    mask.querySelector('[data-no]').onclick = () => { mask.remove(); resolve(false); };
+    mask.querySelector('[data-yes]').onclick = () => { mask.remove(); resolve(true); };
+    document.body.appendChild(mask);
+  });
+}
+
+function askText(title, label, value = '') {
+  return new Promise(resolve => {
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask show';
+    mask.innerHTML = `<div class="modal" style="min-width:420px">
+      <h3></h3><div class="body"><div class="field"><label></label><input type="text" class="grow"></div></div>
+      <div class="foot"><button data-no>取消</button><button class="primary" data-yes>确定</button></div></div>`;
+    mask.querySelector('h3').textContent = title;
+    mask.querySelector('label').textContent = label;
+    const inp = mask.querySelector('input');
+    inp.value = value;
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    const done = (v) => { mask.remove(); resolve(v); };
+    mask.querySelector('[data-no]').onclick = () => done(null);
+    mask.querySelector('[data-yes]').onclick = () => done(inp.value);
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') done(inp.value);
+      if (e.key === 'Escape') done(null);
+    });
+    document.body.appendChild(mask);
+  });
+}
+
+/* ------------------------------------------------------------------ wiring */
+
+async function refreshState() {
+  const st = await api('/api/state');
+  if (!st.ok) return;
+  S.cfg = st.config;
+  S.cfg._data_dir = st.data_dir;
+  S.cfg._models_dir = st.models_dir;
+  S.models = st.models;
+  const sel = $('#selModel');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  for (const m of S.models) {
+    const o = document.createElement('option');
+    o.value = m.id;
+    o.textContent = m.id + (m.installed ? '' : '（未下载）');
+    o.disabled = !m.installed;
+    sel.appendChild(o);
+  }
+  const installed = S.models.filter(m => m.installed).map(m => m.id);
+  const want = installed.includes(prev) ? prev : (installed.includes(st.config.model) ? st.config.model : installed[0]);
+  if (want) sel.value = want;
+  else {
+    const o = document.createElement('option');
+    o.textContent = '未安装';
+    o.value = '';
+    sel.appendChild(o);
+    setStatus('还没有识别模型：点右上角「模型」下载一个（推荐 medium 或 large-v3）');
+  }
+
+  const cfgSel = $('#cfgModel');
+  cfgSel.innerHTML = '';
+  for (const m of S.models) {
+    const o = document.createElement('option');
+    o.value = m.id;
+    o.textContent = m.id + (m.installed ? '' : '（未下载）');
+    cfgSel.appendChild(o);
+  }
+  cfgSel.value = st.config.model;
+  $('#selLang').value = st.config.language;
+  $('#sbModel').textContent = '模型 ' + (want || '-');
+  $('#sbFfmpeg').textContent = st.ffmpeg.includes('version') ? 'ffmpeg 就绪' : 'ffmpeg 缺失';
+  $('#sbFfmpeg').title = st.ffmpeg;
+}
+
+function bindUI() {
+  $('#btnOpen').addEventListener('click', async () => {
+    let path = '';
+    if (window.pywebview?.api?.open_video) path = await window.pywebview.api.open_video();
+    else {
+      const r = await api('/api/dialog', { kind: 'open' });
+      path = r.path || '';
+    }
+    if (path) openVideo(path);
+  });
+
+  $('#btnASR').addEventListener('click', doTranscribe);
+  $('#btnImportSub').addEventListener('click', openSubtitle);
+  $('#selModel').addEventListener('change', () => {
+    $('#sbModel').textContent = '模型 ' + $('#selModel').value;
+    S.cfg.model = $('#selModel').value;
+    api('/api/config', S.cfg);
+  });
+  $('#selLang').addEventListener('change', () => {
+    S.cfg.language = $('#selLang').value;
+    api('/api/config', S.cfg);
+  });
+
+  $('#search').addEventListener('input', e => { S.q = e.target.value; renderCues(); });
+  $$('.chip[data-filter]').forEach(btn => btn.addEventListener('click', () => {
+    $$('.chip[data-filter]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    S.filter = btn.dataset.filter;
+    renderCues();
+  }));
+
+  $('#btnSplit').addEventListener('click', () => {
+    const targets = S.sel.size ? [...S.sel] : S.cues.map((c, i) => i);
+    snapshot();
+    let n = 0;
+    for (const i of targets.sort((a, b) => b - a)) {
+      if (S.cues[i] && (S.cues[i].end - S.cues[i].start) > 8) { splitCue(i); n++; }
+    }
+    if (!n) toast('没有超过 8 秒的长句');
+    S.sel.clear();
+    renderCues(); stats(); markDirty();
+  });
+  $('#btnMerge').addEventListener('click', mergeSelected);
+  $('#btnRedo').addEventListener('click', redoSelection);
+  $('#btnPrevLow').addEventListener('click', () => jumpLow(-1));
+  $('#btnNextLow').addEventListener('click', () => jumpLow(1));
+  $('#btnShift').addEventListener('click', async () => {
+    const v = await askText('时间偏移', '偏移秒数（正数延后，负数提前）', '0.2');
+    if (v === null) return;
+    const d = Number(v);
+    if (!isFinite(d) || !d) return;
+    snapshot();
+    const idx = S.sel.size ? [...S.sel] : S.cues.map((c, i) => i);
+    for (const i of idx) { S.cues[i].start = Math.max(0, S.cues[i].start + d); S.cues[i].end = Math.max(0.2, S.cues[i].end + d); }
+    sortCues(); renderCues(); markDirty();
+    toast(`已偏移 ${d > 0 ? '+' : ''}${d}s（${idx.length} 条）`, 'ok');
+  });
+
+  $('#btnExport').addEventListener('click', openExport);
+  $('#exCancel').addEventListener('click', () => $('#mExport').classList.remove('show'));
+  $('#exGo').addEventListener('click', () => doExport(false));
+  $('#exGoOpen').addEventListener('click', () => doExport(true));
+  $('#exFormat').addEventListener('change', () => {
+    $('#exPreview').textContent = `共 ${S.cues.length} 条，将导出为 ${$('#exFormat').value.toUpperCase()}`;
+  });
+  $('#exPickDir').addEventListener('click', async () => {
+    let dir = '';
+    if (window.pywebview?.api?.pick_dir) dir = await window.pywebview.api.pick_dir($('#exDir').value);
+    else { const r = await api('/api/dialog', { kind: 'dir' }); dir = r.path || ''; }
+    if (dir) $('#exDir').value = dir;
+  });
+
+  $('#btnBurn').addEventListener('click', openBurn);
+  $('#bnCancel').addEventListener('click', () => $('#mBurn').classList.remove('show'));
+  $('#bnGo').addEventListener('click', doBurn);
+  $('#bnPick').addEventListener('click', async () => {
+    const p = await pickSave('mp4', baseName() + '_字幕');
+    if (p) $('#bnOut').value = p;
+  });
+
+  $('#btnAI').addEventListener('click', openAI);
+  $('#aiCancel').addEventListener('click', () => $('#mAI').classList.remove('show'));
+  $('#aiGo').addEventListener('click', doAI);
+  $('#aiMode').addEventListener('change', () => {
+    $('#aiTargetRow').style.display = $('#aiMode').value === 'translate' ? '' : 'none';
+  });
+
+  $('#btnSettings').addEventListener('click', () => { fillSettings(); $('#mSettings').classList.add('show'); });
+  $('#setCancel').addEventListener('click', () => $('#mSettings').classList.remove('show'));
+  $('#setSave').addEventListener('click', saveSettings);
+  $$('#setTabs button').forEach(b => b.addEventListener('click', () => {
+    $$('#setTabs button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    $$('.tab-pane').forEach(p => p.style.display = p.dataset.pane === b.dataset.tab ? '' : 'none');
+  }));
+  $('#btnAiTest').addEventListener('click', async () => {
+    $('#aiTestMsg').textContent = '测试中…';
+    const r = await api('/api/ai/test', { ai: {
+      base_url: $('#aiBase').value.trim(), api_key: $('#aiKey').value.trim(),
+      model: $('#aiModel').value.trim(), temperature: 0,
+    } });
+    $('#aiTestMsg').textContent = r.ok ? '连接成功：' + r.reply : '失败：' + r.error;
+  });
+
+  $('#btnModels').addEventListener('click', () => { renderModels(); $('#mModels').classList.add('show'); });
+  $('#modelsClose').addEventListener('click', () => $('#mModels').classList.remove('show'));
+
+  $('#jobCancel').addEventListener('click', cancelJob);
+  $('#jobClose').addEventListener('click', () => $('#mJob').classList.remove('show'));
+
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, textarea, [contenteditable="true"]')) return;
+    if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
+    if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); if (S.active >= 0) redoCue(S.active); return; }
+    if (e.key === ' ') { e.preventDefault(); video.paused ? video.play() : video.pause(); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); stepCue(-1); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); stepCue(1); return; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - (e.shiftKey ? 5 : 1)); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); video.currentTime = Math.min(video.duration, video.currentTime + (e.shiftKey ? 5 : 1)); return; }
+    if (e.key === 'Enter' && S.active >= 0) {
+      const row = S.rows.get(S.active);
+      if (row) { const t = row.querySelector('.txt'); startEdit(S.active, t); }
+    }
+  });
+
+  window.addEventListener('dragover', e => { e.preventDefault(); });
+  window.addEventListener('drop', async e => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    const p = f.path || (window.pywebview ? f.pywebviewFullPath : '') || '';
+    if (p) openVideo(p);
+    else toast('（浏览器模式）拖拽无法取得完整路径，请用「打开视频」', 'err');
+  });
+
+  $('#mExport').addEventListener('click', e => { if (e.target.id === 'mExport') $('#mExport').classList.remove('show'); });
+  $('#mBurn').addEventListener('click', e => { if (e.target.id === 'mBurn') $('#mBurn').classList.remove('show'); });
+  $('#mAI').addEventListener('click', e => { if (e.target.id === 'mAI') $('#mAI').classList.remove('show'); });
+  $('#mSettings').addEventListener('click', e => { if (e.target.id === 'mSettings') $('#mSettings').classList.remove('show'); });
+  $('#mModels').addEventListener('click', e => { if (e.target.id === 'mModels') $('#mModels').classList.remove('show'); });
+}
+
+/* -------------------------------------------------------------------- boot */
+
+async function boot() {
+  bindPlayer();
+  bindUI();
+  await refreshState();
+  stats();
+  renderCues();
+  const params = new URLSearchParams(location.search);
+  const initial = params.get('open');
+  if (initial) {
+    if (/\.(srt|vtt|ass|ssa|txt|json)$/i.test(initial)) await openSubtitle(initial);
+    else await openVideo(initial);
+    return;
+  }
+  const last = S.cfg?.ui?.last_video;
+  if (last) {
+    setStatus('上次打开：' + last.split(/[\\/]/).pop() + '（点「打开视频」可继续）');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', boot);

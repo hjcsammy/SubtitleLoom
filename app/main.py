@@ -1,0 +1,282 @@
+"""Entry point: start the local server and open the desktop window."""
+import argparse
+import logging
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+
+from . import paths
+
+
+def _free_port() -> int:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def _setup_logging():
+    log_dir = paths.ensure_dir(os.path.join(paths.DATA_DIR, "logs"))
+    handlers = [logging.FileHandler(os.path.join(log_dir, "app.log"), encoding="utf-8")]
+    if sys.stdout is not None:
+        handlers.append(logging.StreamHandler(sys.stdout))
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=handlers,
+    )
+
+
+def _watch_parent(parent_pid: int):
+    """Exit when the UI process disappears (avoids orphan server processes)."""
+    try:
+        import ctypes
+
+        SYNCHRONIZE = 0x00100000
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(SYNCHRONIZE, False, parent_pid)
+        if not handle:
+            os._exit(0)
+        while True:
+            if kernel32.WaitForSingleObject(handle, 5000) == 0:
+                os._exit(0)
+    except Exception:
+        return
+
+
+def run_engine(port: int, parent_pid: int = 0):
+    """Serve the HTTP API only (runs in its own process, never blocked by the UI)."""
+    _setup_logging()
+    from .server import app
+
+    if parent_pid:
+        threading.Thread(target=_watch_parent, args=(parent_pid,), daemon=True).start()
+
+    logging.getLogger("subtitle-studio").info("engine listening on %s", port)
+    try:
+        from waitress import serve
+
+        serve(app, host="127.0.0.1", port=port, threads=24, channel_timeout=3600,
+              cleanup_interval=60, connection_limit=200, asyncore_use_poll=True)
+    except Exception:
+        logging.getLogger("subtitle-studio").exception("waitress failed, using flask dev server")
+        app.run(host="127.0.0.1", port=port, threaded=True, use_reloader=False, debug=False)
+
+
+def _engine_cmd(port: int) -> list:
+    cmd = [sys.executable]
+    if not paths.FROZEN:
+        script = os.path.abspath(sys.argv[0] or "run.py")
+        cmd.append(script)
+    cmd += ["--engine", "--port", str(port), "--parent", str(os.getpid())]
+    return cmd
+
+
+def spawn_engine(port: int) -> subprocess.Popen | None:
+    flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
+    try:
+        proc = subprocess.Popen(
+            _engine_cmd(port),
+            cwd=paths.app_dir(),
+            creationflags=flags,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+        )
+    except Exception:
+        logging.getLogger("subtitle-studio").exception("engine spawn failed")
+        return None
+    for _ in range(200):
+        if proc.poll() is not None:
+            return None
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1) as r:
+                if r.status == 200:
+                    return proc
+        except Exception:
+            time.sleep(0.15)
+    return proc
+
+
+class Bridge:
+    """Exposed to JS as window.pywebview.api.*"""
+
+    def __init__(self):
+        self.window = None
+
+    def open_video(self):
+        import webview
+
+        res = self.window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            allow_multiple=False,
+            file_types=(
+                "媒体文件 (*.mp4;*.mkv;*.mov;*.avi;*.flv;*.wmv;*.ts;*.m4v;*.webm;*.mp3;*.wav;*.m4a)",
+                "所有文件 (*.*)",
+            ),
+        )
+        return res[0] if res else ""
+
+    def open_subtitle(self):
+        import webview
+
+        res = self.window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            allow_multiple=False,
+            file_types=("字幕文件 (*.srt;*.vtt;*.ass;*.ssa;*.txt;*.json)", "所有文件 (*.*)"),
+        )
+        return res[0] if res else ""
+
+    def save_as(self, ext="srt", name="", directory=""):
+        import webview
+
+        res = self.window.create_file_dialog(
+            webview.SAVE_DIALOG,
+            directory=directory or "",
+            save_filename=name or f"subtitle.{ext}",
+            file_types=(f"*.{ext}", "所有文件 (*.*)") if ext else ("所有文件 (*.*)",),
+        )
+        if not res:
+            return ""
+        return res if isinstance(res, str) else res[0]
+
+    def pick_dir(self, directory=""):
+        import webview
+
+        res = self.window.create_file_dialog(webview.FOLDER_DIALOG, directory=directory or "")
+        if not res:
+            return ""
+        return res if isinstance(res, str) else res[0]
+
+    def reveal(self, path):
+        try:
+            if os.path.isdir(path):
+                os.startfile(path)  # type: ignore[attr-defined]
+            elif os.path.isfile(path):
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+            return True
+        except Exception:
+            return False
+
+    def open_url(self, url):
+        webbrowser.open(url)
+        return True
+
+
+def run(port: int | None = None, use_window: bool = True, initial: str = ""):
+    _setup_logging()
+    log = logging.getLogger("subtitle-studio")
+
+    env_port = int(os.environ.get("SSUB_PORT") or 0)
+    port = port or env_port or _free_port()
+    query = ""
+    if initial and os.path.exists(initial):
+        from urllib.parse import quote
+
+        query = "?open=" + quote(os.path.abspath(initial))
+    url = f"http://127.0.0.1:{port}/{query}"
+
+    engine = None
+    if use_window:
+        engine = spawn_engine(port)
+        if engine is None:
+            log.warning("engine process failed to start, falling back to in-process server")
+            use_window = False
+
+    if not use_window:
+        threading.Thread(
+            target=lambda: run_engine(port), daemon=True
+        ).start()
+        for _ in range(100):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+                    break
+            except OSError:
+                time.sleep(0.1)
+
+    log.info("serving on %s", url)
+
+    try:
+        if use_window:
+            try:
+                import webview
+
+                bridge = Bridge()
+                icon = os.path.join(paths.resource_dir(), "app.ico")
+                win = webview.create_window(
+                    "字幕工坊 SubtitleStudio",
+                    url,
+                    js_api=bridge,
+                    width=1280,
+                    height=860,
+                    min_size=(980, 600),
+                )
+                bridge.window = win
+                try:
+                    win.maximize()
+                except Exception:
+                    pass
+                webview.start(icon=icon if os.path.isfile(icon) else None)
+                return
+            except Exception:
+                log.exception("desktop window failed, opening browser instead")
+        webbrowser.open(url)
+        while True:
+            time.sleep(3600)
+    finally:
+        if engine is not None and engine.poll() is None:
+            try:
+                engine.terminate()
+            except Exception:
+                pass
+
+
+_MUTEX = None
+
+
+def _acquire_single_instance() -> bool:
+    """True when this is the first instance; shows a hint and returns False otherwise."""
+    global _MUTEX
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+
+        _MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\SubtitleStudio_1_0_instance")
+        if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            ctypes.windll.user32.MessageBoxW(None, "字幕工坊已经在运行，请查看任务栏里的窗口。", "字幕工坊", 0x40)
+            return False
+        return True
+    except Exception:
+        return True
+
+
+def main():
+    ap = argparse.ArgumentParser(description="SubtitleStudio")
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--browser", action="store_true", help="用默认浏览器打开")
+    ap.add_argument("--engine", action="store_true", help="只启动本地服务（内部使用）")
+    ap.add_argument("--parent", type=int, default=0, help="父进程 PID（内部使用）")
+    ap.add_argument("file", nargs="?", default="", help="启动时打开视频或字幕文件")
+    args = ap.parse_args()
+
+    if args.engine:
+        run_engine(args.port or _free_port(), args.parent or 0)
+        return
+
+    if not _acquire_single_instance():
+        return
+
+    run(port=args.port or None, use_window=not args.browser, initial=args.file or "")
+
+
+if __name__ == "__main__":
+    main()
+
+

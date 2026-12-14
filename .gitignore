@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# PyInstaller output
+build/
+dist/
+*.spec.bak
+
+# runtime data (settings, logs, temp)
+data/
+
+# recognition models (large binaries, downloaded on demand)
+models/
+
+# bundled ffmpeg/ffprobe binaries
+vendor/*.exe
+
+# misc
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

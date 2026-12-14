@@ -18,7 +18,7 @@ if (-not (Test-Path $py)) {
     & $py -m pip install -q -i https://pypi.tuna.tsinghua.edu.cn/simple flask faster-whisper python-docx pywebview pyinstaller requests pillow waitress
 }
 
-# 虚拟环境可能是 dev.cmd 建的（不含 pyinstaller），这里兜一层
+# The venv may have been created by dev.cmd (no pyinstaller); make sure it exists.
 $pyi = Join-Path $root ".venv\Scripts\pyinstaller.exe"
 if (-not (Test-Path $pyi)) {
     Write-Host "installing pyinstaller..."

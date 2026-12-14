@@ -12,6 +12,11 @@
 edit in the built-in player, export SRT/VTT/TXT/DOCX, optional AI proofreading/paragraph drafting via any
 OpenAI-compatible endpoint. UI available in Chinese and English; theme follows the system. MIT licensed.
 
+## 下载
+
+[Releases](https://github.com/hjcsammy/SubtitleStudio/releases) 提供打包好的 Windows 便携版
+（解压即用，不含模型；首次运行在应用内下载一个模型即可离线使用）。
+
 - 桌面端：`SubtitleStudio.exe`（PyInstaller 打包，自带 WebView2 窗口）
 - 界面：Flask + 原生 HTML/JS（无前端框架，改起来简单）
 - 识别：faster-whisper / CTranslate2（CPU int8，有 CUDA 时自动尝试 GPU）

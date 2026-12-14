@@ -1,4 +1,4 @@
-﻿# -*- mode: python ; coding: utf-8 -*-
+# -*- mode: python ; coding: utf-8 -*-
 import os
 
 from PyInstaller.utils.hooks import collect_all, collect_data_files
@@ -7,6 +7,7 @@ ROOT = os.path.abspath(".")
 
 datas = [
     (os.path.join(ROOT, "app", "static"), "static"),
+    (os.path.join(ROOT, "app", "locales"), "app/locales"),
     (os.path.join(ROOT, "app.ico"), "."),
     (os.path.join(ROOT, "README.txt"), "."),
 ]
@@ -96,4 +97,3 @@ coll = COLLECT(
     upx_exclude=[],
     name="SubtitleStudio",
 )
-

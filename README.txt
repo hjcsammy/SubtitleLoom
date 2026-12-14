@@ -56,14 +56,23 @@ Key 只保存在本机 data\settings.json，不上传到任何地方。
   base 140MB
   small 460MB（推荐笔记本快速出结果）
   medium 1.5GB（默认，质量不错）
+  large-v3-turbo 1.6GB（比 medium 更快更准，推荐）
   large-v3 2.9GB（质量最好，中文术语更准，速度最慢）
-模型从 ModelScope 镜像下载。CPU 即可运行；有 NVIDIA 显卡且装了 CUDA 时会自动尝试 GPU。
+模型走 hf-mirror / ModelScope 镜像下载。CPU 即可运行；有 NVIDIA 显卡且装了 CUDA 时会自动尝试 GPU。
+
+升级
+----
+· 新版本的 zip 里只有 SubtitleStudio.exe、_internal\ 和 README.txt，不含 data\ 和 models\。
+· 覆盖升级：关闭程序 → 把新 zip 解压到原来的目录 → 覆盖/合并即可；
+  你的设置（含 AI Key）和已下载的模型都原样保留，不用重新下载、不用重新配。
+· 换到新目录：把旧的 data\ 和 models\ 整个复制过去。
+· 备份只需要 data\settings.json；里面有 AI Key，别发给别人。
 
 常见问题
 --------
 · 识别很慢：模型调小（small/medium）、线程数调大、确认没有其他程序占满 CPU。
 · 中文识别出繁体/夹杂英文：把语言固定为「中文」。
-· 术语老是错：设置 → 识别 → 初始提示词里写上你视频里的专有名词（示例已给出）。
+· 术语老是错：设置 → 识别 → 初始提示词写一句带背景信息的话，或在「纠错词表」里加 错误=>正确。
 · 合成后字幕字体不对：把「字体」写成系统已安装的字体名，如「Microsoft YaHei」。
 · 打不开：看 data\logs\app.log；删掉 data 目录会恢复默认设置（工程文件在视频旁边，不受影响）。
 

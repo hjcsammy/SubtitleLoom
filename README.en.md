@@ -87,6 +87,16 @@ python -m venv .venv
 Arguments are forwarded to `run.py`: `--browser` opens the default browser, `--engine --port 8765`
 serves the API only, and dragging a video onto `dev.cmd` opens it. ffmpeg goes into `vendor\`.
 
+## Upgrading
+
+The release zip only contains `SubtitleStudio.exe`, `_internal\` and `README.txt` — **not** `data\` or `models\`:
+
+- **Overwrite upgrade (recommended)**: close the app, extract the new zip into the **same folder**, choose
+  merge/replace when asked. `data\` (settings, AI key, logs) and `models\` (downloaded models) are untouched.
+- **New folder**: copy `data\` and `models\` from the old folder.
+- Models are large: each subfolder under `models\` is one model — delete the ones you no longer need.
+- For backups, `data\settings.json` is all you need — but it holds your own AI key, so don't share it.
+
 ## Features
 
 ### Recognition

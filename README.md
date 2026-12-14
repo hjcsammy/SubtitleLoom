@@ -85,6 +85,16 @@ python -m venv .venv
 `dev.cmd` 的参数会原样传给 `run.py`：`--browser` 用默认浏览器打开，`--engine --port 8765` 只跑服务，
 也可以把视频拖到它上面直接打开。ffmpeg 需要放在 `vendor\`（见 [README.txt](README.txt)）。
 
+## 升级
+
+新版本的 zip 里只有 `SubtitleStudio.exe`、`_internal\` 和 `README.txt`，**不含** `data\` 与 `models\`：
+
+- **覆盖升级（推荐）**：先关闭程序，把新 zip 解压到**原来的目录**，提示覆盖/合并时选「是」。
+  `data\`（设置、AI Key、日志）和 `models\`（已下载的模型）原样保留，不用重新下载、不用重新配。
+- **装到新目录**：把旧目录的 `data\` 和 `models\` 整个复制过去即可。
+- 模型占空间大，只留常用的就行：`models\` 下每个子目录是一个模型，删掉不需要的目录即可。
+- 备份只需要 `data\settings.json`——但里面有你自己的 AI Key，别发给别人。
+
 ## 功能
 
 ### 识别

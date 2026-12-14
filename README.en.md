@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://github.com/hjcsammy/SubtitleStudio/releases/latest">
-    <img src="https://img.shields.io/badge/Download-v1.1.0-2ea44f?style=for-the-badge" alt="Download">
+    <img src="https://img.shields.io/badge/Download-v1.1.1-2ea44f?style=for-the-badge" alt="Download">
   </a>
   <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=for-the-badge" alt="Windows">
@@ -66,6 +66,12 @@ SubtitleStudio\
 ```
 
 `data\settings.json` holds all settings **and your AI key** — clear it before sharing the folder.
+
+> [!NOTE]
+> Windows tags DLLs extracted from a downloaded zip with the *mark of the web*, and .NET refuses to
+> load such assemblies — the symptom is **the exe seemingly doing nothing and a browser tab opening
+> instead**. The app clears that mark on startup; if it still falls back to the browser, right-click
+> the extracted folder → Properties → tick **Unblock** → OK, then run it again.
 
 ### From source
 

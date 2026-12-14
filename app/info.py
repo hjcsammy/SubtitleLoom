@@ -2,7 +2,7 @@
 
 APP_NAME = "字幕工坊"
 APP_NAME_EN = "SubtitleStudio"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 GITHUB = "https://github.com/hjcsammy/SubtitleStudio"
 LICENSE = "MIT"
 

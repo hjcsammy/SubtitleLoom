@@ -1,5 +1,6 @@
 """Entry point: start the local server and open the desktop window."""
 import argparse
+import ctypes
 import json
 import logging
 import os
@@ -12,6 +13,48 @@ import urllib.request
 import webbrowser
 
 from . import paths
+
+
+def _unblock_bundled_files() -> int:
+    """Strip the "downloaded from the internet" mark from bundled binaries.
+
+    Windows tags files extracted from a downloaded zip with a Zone.Identifier stream.
+    .NET refuses to load assemblies carrying that mark, so pythonnet and the WebView2
+    wrapper fail to load, pywebview never starts, and the app falls back to a browser.
+    Clearing the mark here happens before any .NET import.
+    """
+    if os.name != "nt" or not paths.FROZEN:
+        return 0
+    root = getattr(sys, "_MEIPASS", None)
+    if not root or not os.path.isdir(root):
+        return 0
+    kernel32 = ctypes.windll.kernel32
+    cleared = 0
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            if not name.lower().endswith((".dll", ".exe", ".pyd")):
+                continue
+            if kernel32.DeleteFileW(os.path.join(dirpath, name) + ":Zone.Identifier"):
+                cleared += 1
+    return cleared
+
+
+def _warn_window_failed() -> None:
+    """Tell the user why they got a browser tab instead of the desktop window."""
+    if os.name != "nt":
+        return
+    msg = (
+        "桌面窗口启动失败，已改用浏览器打开。\n\n"
+        "如果程序是从下载的 zip 里解压出来的，请：\n"
+        "  1. 关闭本程序\n"
+        "  2. 对解压目录右键 → 属性 → 勾选「解除锁定」→ 确定\n"
+        "  3. 重新运行 SubtitleStudio.exe\n\n"
+        "详细错误见 data\\logs\\app.log"
+    )
+    try:
+        ctypes.windll.user32.MessageBoxW(None, msg, "字幕工坊 SubtitleStudio", 0x30)
+    except Exception:
+        pass
 
 
 def _free_port() -> int:
@@ -297,6 +340,7 @@ def run(port: int | None = None, use_window: bool = True, initial: str = ""):
                 return
             except Exception:
                 log.exception("desktop window failed, opening browser instead")
+                _warn_window_failed()
         webbrowser.open(url)
         while True:
             time.sleep(3600)
@@ -336,6 +380,13 @@ def main():
     ap.add_argument("--parent", type=int, default=0, help="父进程 PID（内部使用）")
     ap.add_argument("file", nargs="?", default="", help="启动时打开视频或字幕文件")
     args = ap.parse_args()
+
+    cleared = _unblock_bundled_files()
+    if cleared:
+        _setup_logging()
+        logging.getLogger("subtitle-studio").info(
+            "cleared download mark on %s bundled files (needed for .NET to load)", cleared
+        )
 
     if args.engine:
         run_engine(args.port or _free_port(), args.parent or 0)

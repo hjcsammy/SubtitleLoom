@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://github.com/hjcsammy/SubtitleStudio/releases/latest">
-    <img src="https://img.shields.io/badge/Download-v1.1.0-2ea44f?style=for-the-badge" alt="Download">
+    <img src="https://img.shields.io/badge/Download-v1.1.1-2ea44f?style=for-the-badge" alt="Download">
   </a>
   <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=for-the-badge" alt="Windows">
@@ -65,6 +65,11 @@ SubtitleStudio\
 ```
 
 `data\settings.json` 里存着所有设置**和 AI Key**，分享程序目录前记得清掉。
+
+> [!NOTE]
+> Windows 会给「从网上下载的 zip」里解压出的 DLL 打上 *来自网络* 标记，.NET 会拒绝加载这类程序集，
+> 表现就是**双击没反应、反而弹出一个浏览器页面**。程序启动时会自动清除这个标记；
+> 万一还是退回浏览器，就右键解压目录 → 属性 → 勾选「解除锁定」→ 确定，再运行一次。
 
 ### 从源码运行
 

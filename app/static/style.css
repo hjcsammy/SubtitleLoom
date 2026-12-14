@@ -11,6 +11,12 @@
   --warn: #ffb020;
   --bad: #ff5d5d;
   --radius: 10px;
+  /* 层级：从低到高，弹窗类统一走这套，别再散落硬编码 */
+  --z-pop: 40;          /* 缩略图预览 */
+  --z-modal: 50;        /* 普通弹窗（设置/模型/导出/合成/AI） */
+  --z-modal-top: 85;    /* 任务进度，压在所有普通弹窗上 */
+  --z-dialog: 95;       /* 确认框/输入框，永远最上（可能从任意弹窗里弹出） */
+  --z-toast: 120;       /* 提示条，压住一切 */
 }
 
 * { box-sizing: border-box; }
@@ -306,11 +312,15 @@ main {
   display: none;
   align-items: center;
   justify-content: center;
-  z-index: 50;
+  z-index: var(--z-modal);
 }
 .modal-mask.show { display: flex; }
 /* 进度弹窗永远压在最上面：从模型列表里点下载时，列表窗口还开着 */
-#mJob { z-index: 80; }
+#mJob { z-index: var(--z-modal-top); }
+.modal-mask.top { z-index: var(--z-dialog); }
+/* 只有最上层弹窗负责压暗背景：多层遮罩叠起来会接近全黑 */
+body:has(.modal-mask.top.show) .modal-mask:not(.top) { background: transparent; backdrop-filter: none; }
+body:has(#mJob.show) .modal-mask:not(#mJob):not(.top) { background: transparent; backdrop-filter: none; }
 .modal {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -372,7 +382,7 @@ main {
 .tag.ok { background: #123527; color: #6ee7b7; }
 .tag.miss { background: #33191d; color: #ffb4b4; }
 
-.toast-wrap { position: fixed; right: 16px; bottom: 40px; display: flex; flex-direction: column; gap: 8px; z-index: 99; }
+.toast-wrap { position: fixed; right: 16px; bottom: 40px; display: flex; flex-direction: column; gap: 8px; z-index: var(--z-toast); }
 .toast {
   background: #1c2430;
   border: 1px solid #2c3a4d;
@@ -393,7 +403,7 @@ main {
 
 .thumb-pop {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-pop);
   border: 1px solid var(--line);
   border-radius: 6px;
   overflow: hidden;

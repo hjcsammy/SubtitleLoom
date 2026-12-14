@@ -1264,7 +1264,7 @@ async function downloadModel(mid, btn) {
 function askConfirm(title, message) {
   return new Promise(resolve => {
     const mask = document.createElement('div');
-    mask.className = 'modal-mask show';
+    mask.className = 'modal-mask top show';
     mask.innerHTML = `<div class="modal" style="min-width:380px">
       <h3></h3><div class="body"><div class="hint"></div></div>
       <div class="foot"><button data-no>${t('common.cancel')}</button><button class="primary" data-yes>${t('common.ok')}</button></div></div>`;
@@ -1279,7 +1279,7 @@ function askConfirm(title, message) {
 function askText(title, label, value = '') {
   return new Promise(resolve => {
     const mask = document.createElement('div');
-    mask.className = 'modal-mask show';
+    mask.className = 'modal-mask top show';
     mask.innerHTML = `<div class="modal" style="min-width:420px">
       <h3></h3><div class="body"><div class="field"><label></label><input type="text" class="grow"></div></div>
       <div class="foot"><button data-no>${t('common.cancel')}</button><button class="primary" data-yes>${t('common.ok')}</button></div></div>`;

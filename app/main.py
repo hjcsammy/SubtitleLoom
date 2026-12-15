@@ -198,6 +198,19 @@ class Bridge:
             return ""
         return res if isinstance(res, str) else res[0]
 
+    def save_project(self, name="", directory=""):
+        import webview
+
+        res = self._window.create_file_dialog(
+            webview.SAVE_DIALOG,
+            directory=directory or "",
+            save_filename=(name or "subtitle") + ".ssub.json",
+            file_types=("SubtitleLoom 项目 (*.ssub.json)", "所有文件 (*.*)"),
+        )
+        if not res:
+            return ""
+        return res if isinstance(res, str) else res[0]
+
     def pick_dir(self, directory=""):
         import webview
 

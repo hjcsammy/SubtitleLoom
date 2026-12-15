@@ -37,6 +37,13 @@
     </svg>
     <span data-i18n-text>导入字幕</span>
   </button>
+  <button id="btnProject" data-i18n="top.project" data-i18n-title="project.title" title="项目与恢复">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 6.5A1.5 1.5 0 0 1 5.5 5h4l1.8 2h7.2A1.5 1.5 0 0 1 20 8.5v8A1.5 1.5 0 0 1 18.5 18h-13A1.5 1.5 0 0 1 4 16.5z"/>
+      <path d="M8.5 12h7"/><path d="M8.5 15h4.5"/>
+    </svg>
+    <span data-i18n-text>项目</span>
+  </button>
   <div id="videoPath" data-i18n="top.noFile" data-i18n-title="top.noFileTip" title="拖入视频文件，或点击「打开视频」">未选择文件</div>
   <div class="spacer"></div>
   <label><span data-i18n="top.model">模型</span><select id="selModel" data-i18n-title="top.modelTip" title="识别模型"></select></label>
@@ -53,6 +60,12 @@
       <path d="M4 10v4"/><path d="M8 7v10"/><path d="M12 4v16"/><path d="M16 8v8"/><path d="M20 10v4"/>
     </svg>
     <span data-i18n-text>开始识别</span>
+  </button>
+  <button id="btnResume" style="display:none" data-i18n="top.resume">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M5 12a7 7 0 1 0 2.2-5.1"/><path d="M4 4v4h4"/><path d="M12 8v4l2.5 1.5"/>
+    </svg>
+    <span data-i18n-text>继续识别</span>
   </button>
   <button id="btnModels" data-i18n="top.models">
     <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -169,6 +182,7 @@
         <button id="btnRedo" class="sm" data-i18n="list.redo" data-i18n-title="list.redoTip" title="把选中的这几句重新识别一遍">重识别选中</button>
         <button id="btnAiPolish" class="sm ai" data-i18n="list.polish" data-i18n-title="list.polishTip" title="用 AI 修正同音错字、补全标点">✦ AI 润色</button>
         <button id="btnShift" class="sm" data-i18n="list.shift" data-i18n-title="list.shiftTip" title="整体时间偏移">时间偏移</button>
+        <button id="btnFind" class="sm" data-i18n="list.find" data-i18n-title="list.findTip" title="查找替换（Ctrl+H）">替换</button>
         <div class="tb-right">
           <button id="btnExport" class="sm" data-i18n="list.export">导出</button>
           <button id="btnBurn" class="sm primary" data-i18n="list.burn">合成视频</button>
@@ -362,6 +376,67 @@
     <h3 data-i18n="models.title">识别模型</h3>
     <div class="body" id="modelList"></div>
     <div class="foot"><button id="modelsClose" data-i18n="models.close">关闭</button></div>
+  </div>
+</div>
+
+<!-- 项目 -->
+<div class="modal-mask" id="mProject">
+  <div class="modal" style="width:660px">
+    <h3 data-i18n="project.title">项目与恢复</h3>
+    <div class="body">
+      <div class="section-title" data-i18n="project.recent">最近项目</div>
+      <div id="recentList" class="project-list"></div>
+      <div class="section-title" data-i18n="project.current">当前项目</div>
+      <div id="projectCurrent" class="hint"></div>
+      <div class="row">
+        <button id="btnProjectSaveAs" class="sm" data-i18n="project.saveAs">保存副本…</button>
+        <button id="btnProjectFolder" class="sm" data-i18n="project.openFolder">打开所在目录</button>
+      </div>
+      <div class="section-title" data-i18n="project.history">历史版本</div>
+      <div id="projectHistory" class="project-list"></div>
+      <div class="hint" data-i18n="project.historyHint">自动保存时，每分钟最多备份一次，最多保留 20 个历史版本。</div>
+      <div class="section-title" data-i18n="project.cache">缓存</div>
+      <div class="row">
+        <button id="btnClearCache" class="sm" data-i18n="project.clearCache">清理临时缓存</button>
+      </div>
+      <div class="hint" data-i18n="project.cacheHint">清理波形、缩略图和临时音视频，不影响字幕和工程。</div>
+    </div>
+    <div class="foot">
+      <button id="projectClose" class="primary" data-i18n="project.close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 查找替换 -->
+<div class="modal-mask" id="mFind">
+  <div class="modal" style="width:520px">
+    <h3 data-i18n="find.title">查找替换</h3>
+    <div class="body">
+      <div class="field"><label data-i18n="find.find">查找</label><input type="text" id="findText" data-i18n-placeholder="find.findPlaceholder" placeholder="要查找的文字"></div>
+      <div class="field"><label data-i18n="find.replace">替换为</label><input type="text" id="replaceText" data-i18n-placeholder="find.replacePlaceholder" placeholder="留空表示删除"></div>
+      <div class="row">
+        <div class="field grow"><label data-i18n="find.scope">范围</label><select id="findScope">
+          <option value="all" data-i18n="find.scopeAll">全部字幕</option>
+          <option value="sel" data-i18n="find.scopeSel">仅选中</option>
+          <option value="cur" data-i18n="find.scopeCur">仅当前一句</option>
+        </select></div>
+        <div class="field grow"><label data-i18n="find.field">字段</label><select id="findField">
+          <option value="both" data-i18n="find.fieldBoth">原文和译文</option>
+          <option value="text" data-i18n="find.fieldText">仅原文</option>
+          <option value="text2" data-i18n="find.fieldText2">仅译文</option>
+        </select></div>
+      </div>
+      <div class="row">
+        <div class="field"><label data-i18n="find.case">区分大小写</label><input type="checkbox" id="findCase"></div>
+        <div class="field"><label data-i18n="find.regex">正则表达式</label><input type="checkbox" id="findRegex"></div>
+      </div>
+      <div class="hint" data-i18n="find.hint">主搜索框用于筛选；这里用于批量替换。正则模式支持 $1 等分组引用。</div>
+      <div class="hint" id="findPreview"></div>
+    </div>
+    <div class="foot">
+      <button id="findCancel" data-i18n="find.cancel">取消</button>
+      <button id="findGo" class="primary" data-i18n="find.go">全部替换</button>
+    </div>
   </div>
 </div>
 

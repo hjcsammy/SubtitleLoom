@@ -60,7 +60,7 @@ SubtitleLoom\
   SubtitleLoom.exe    <- 双击这个
   README.txt            <- 给最终用户的说明
   _internal\            <- 运行时和依赖，别删
-  data\                 <- 首次运行自动生成：设置、日志、临时文件
+data\                 <- 首次运行自动生成：设置、日志、临时文件、工程历史备份
   models\               <- 模型目录（下载后出现在这里）
 ```
 
@@ -115,6 +115,9 @@ python -m venv .venv
 - **波形时间轴**：点击定位，拖动字幕块移动或拖动两端改时间，滚轮缩放 / 拖动空白平移 / 「适应」显示全片
 - **字幕质检**：过短 / 语速快 / 单行过长 / 前后重叠 / 缺译文 / 低置信度，可逐条定位，一键修复重叠和过短
 - 双语字幕的原文 / 译文可分别双击编辑；支持导入 ASS/SSA，导出 ASS 样式字幕
+- **查找替换**：全部 / 选中 / 当前，原文 / 译文，区分大小写、正则（支持 `$1`），快捷键 Ctrl+H
+- **断点续跑**：识别过程定时保存已识别内容；取消或中断后重开可点顶部「继续识别」，接着处理剩余音频
+- **项目与恢复**：最近项目、另存工程副本、每分钟最多一份的历史版本（保留最近 20 份，可恢复，恢复前自动备份当前版本）、清理临时缓存
 - 播放器与字幕列表联动：点时间码跳转、双击改时间、单句循环、0.5×~2× 变速
 - 低置信度高亮、`▲可疑 / 可疑▼` 逐条跳转、含数字 / 过长筛选、全文搜索
 - 拆分长句、合并相邻、整体时间偏移、**单句重识别**（带前后文提示词，只截那一小段音频）
@@ -205,12 +208,15 @@ float16 在 Pascal 上不可用）。没有 NVIDIA 显卡、驱动缺失或初�
 | GET | `/api/state` | 设置、模型列表、ffmpeg 状态、GPU / 编码器探测 |
 | POST | `/api/jobs/model` · `/api/jobs/cuda` | 下载识别模型 · 下载 CUDA 运行库（cuBLAS） |
 | POST | `/api/jobs/transcribe` | 开始识别 → 返回 job id |
+| POST | `/api/jobs/resume` | 从上次断点继续识别剩余音频 |
 | POST | `/api/jobs/retranscribe` | 重识别某一片段（带前后文提示词） |
 | POST | `/api/jobs/ai` · `/api/jobs/compose` | AI 校对/翻译 · 整理成段落稿 |
 | POST | `/api/jobs/burn` | 烧录 / 封装字幕轨 |
 | GET | `/api/jobs/<id>/stream` | SSE：`progress` / `segment` / `log` / `done` / `error` |
 | POST | `/api/export` · `/api/import` | 导出（srt/vtt/ass/txt/docx/json）· 导入现成字幕（srt/vtt/ass/ssa/txt/json） |
 | GET | `/api/waveform?path=` | 音频波形（用于时间轴，按文件 mtime 缓存） |
+| GET | `/api/project/history` · `POST /api/project/restore` | 列出 / 恢复工程历史版本 |
+| POST | `/api/cache/clear` | 清理临时缓存 |
 | GET | `/api/text?lang=` | 界面文案包（i18n） |
 
 ## 打包
@@ -257,6 +263,7 @@ tools/
 tests/
   test_subtitles.py  字幕解析 / 导出单元测试
   test_media.py      媒体超时与编码器选择测试
+  test_projects.py   工程历史备份与恢复测试
 dev.cmd              源码快速启动
 build.ps1            一键打包
 ```

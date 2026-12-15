@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import queue
+import shutil
 import subprocess
 import threading
 import time
@@ -357,6 +358,93 @@ def start_transcribe():
     return jsonify({"ok": True, "job": job.id})
 
 
+def _resume_worker(job: Job, video: str, opts: dict, start: float, end: float, prompt: str):
+    wav = os.path.join(paths.TEMP_DIR, f"resume_{job.id}.wav")
+    try:
+        s = max(0.0, float(start or 0))
+        e = float(end or 0)
+        if e <= 0:
+            e = float(media.probe(video).get("duration") or 0)
+        if e <= s + 0.05:
+            job.done(cues=[], text="", start=s, end=e)
+            return
+        job.progress(0.01, "读取剩余音频…")
+        media.extract_wav(video, wav, start=s, end=e)
+        if job.cancel.is_set():
+            raise RuntimeError("cancelled")
+        o = dict(opts)
+        base = (o.get("initial_prompt") or "").strip()
+        if prompt:
+            o["initial_prompt"] = ((base + " " + prompt).strip() if base else prompt)[-600:]
+        o["condition_on_previous_text"] = False
+        span = max(0.01, e - s)
+
+        def on_segment(cue):
+            if span > 0:
+                job.progress(0.05 + 0.92 * min(1.0, max(0.0, float(cue.get("end") or 0)) / span), "继续识别…")
+
+        job.log(f"从 {s:.1f}s 继续识别，剩余 {span:.1f}s 音频")
+        result = asr.transcribe(wav, o, on_segment=on_segment, cancel=job.cancel)
+        if job.cancel.is_set():
+            raise RuntimeError("cancelled")
+        job.log(f"识别设备：{str(result.get('device') or 'cpu').upper()} · {result.get('compute_type') or ''}")
+        if result.get("fallback"):
+            job.log(f"未使用 GPU：{result['fallback']}")
+        cues = []
+        for c in result.get("cues") or []:
+            cs = round(float(c.get("start") or 0) + s, 3)
+            ce = round(float(c.get("end") or 0) + s, 3)
+            if ce <= s + 0.02:
+                continue
+            if cs < s:
+                cs = s
+            if e > 0:
+                ce = min(ce, e)
+            if ce <= cs:
+                continue
+            c = {**c, "start": cs, "end": ce}
+            cues.append(c)
+        if opts.get("auto_split", True):
+            cues = subtitles.split_long(cues, float(opts.get("auto_split_sec") or 8.0), 26)
+        job.progress(1.0, "识别完成")
+        job.done(
+            cues=cues,
+            text="".join(c.get("text") or "" for c in cues),
+            start=s,
+            end=e,
+            device=result.get("device"),
+            compute_type=result.get("compute_type"),
+            requested_device=result.get("requested_device"),
+            fallback=result.get("fallback"),
+        )
+    except Exception as e:
+        job.error("已取消" if str(e) == "cancelled" else str(e))
+    finally:
+        try:
+            if os.path.isfile(wav):
+                os.remove(wav)
+        except Exception:
+            pass
+
+
+@app.post("/api/jobs/resume")
+def start_resume():
+    data = request.get_json(force=True) or {}
+    video = data.get("path") or ""
+    if not os.path.isfile(video):
+        return jsonify({"ok": False, "error": "视频不存在"}), 400
+    mid = (data.get("model") or config.load().get("model") or "large-v3")
+    if not models_registry.is_installed(mid):
+        return jsonify({"ok": False, "error": f"模型 {mid} 未安装，请先在「模型」里下载"}), 400
+    start = float(data.get("start") or 0)
+    if start <= 0.01:
+        return jsonify({"ok": False, "error": "没有可继续的识别进度"}), 400
+    opts = _opts_from(data)
+    prompt = (data.get("prompt") or "").strip()[:600]
+    job = _start(_resume_worker, video, opts, start, float(data.get("end") or 0), prompt, kind="resume")
+    return jsonify({"ok": True, "job": job.id})
+
+
 def _retranscribe_worker(job: Job, video: str, start: float, end: float, opts: dict, prompt: str):
     wav = os.path.join(paths.TEMP_DIR, f"clip_{job.id}.wav")
     try:
@@ -662,6 +750,51 @@ def job_cancel(job_id):
 
 # ---------------------------------------------------------------- project files
 
+HISTORY_MAX = 20
+HISTORY_GAP = 60.0
+
+
+def _project_path(video: str) -> str:
+    return os.path.splitext(os.path.abspath(video))[0] + ".ssub.json"
+
+
+def _history_dir(video: str) -> str:
+    key = hashlib.md5(os.path.abspath(video).encode("utf-8", "ignore")).hexdigest()
+    return paths.ensure_dir(os.path.join(paths.PROJECTS_DIR, key))
+
+
+def _history_files(video: str) -> list:
+    folder = _history_dir(video)
+    files = []
+    for name in os.listdir(folder):
+        if not (name.startswith("backup_") and name.endswith(".json")):
+            continue
+        p = os.path.join(folder, name)
+        if os.path.isfile(p):
+            st = os.stat(p)
+            files.append({"name": name, "time": st.st_mtime, "size": st.st_size, "path": p})
+    files.sort(key=lambda x: x["time"], reverse=True)
+    return files
+
+
+def _backup_project(video: str, force: bool = False) -> str:
+    src = _project_path(video)
+    if not os.path.isfile(src):
+        return ""
+    files = _history_files(video)
+    if not force and files and time.time() - files[0]["time"] < HISTORY_GAP:
+        return ""
+    folder = _history_dir(video)
+    dest = os.path.join(folder, f"backup_{time.time_ns()}.json")
+    shutil.copy2(src, dest)
+    for item in _history_files(video)[HISTORY_MAX:]:
+        try:
+            os.remove(item["path"])
+        except Exception:
+            pass
+    return dest
+
+
 @app.post("/api/project/save")
 def project_save():
     data = request.get_json(force=True) or {}
@@ -669,7 +802,18 @@ def project_save():
     project = data.get("project") or {}
     if not video:
         return jsonify({"ok": False, "error": "缺少视频路径"}), 400
-    out = os.path.splitext(video)[0] + ".ssub.json"
+    dest = (data.get("dest") or "").strip()
+    if dest:
+        out = os.path.abspath(dest)
+        if not out.lower().endswith(".ssub.json"):
+            out += ".ssub.json"
+        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    else:
+        out = _project_path(video)
+        try:
+            _backup_project(video)
+        except Exception:
+            pass
     try:
         with open(out, "w", encoding="utf-8") as f:
             json.dump(project, f, ensure_ascii=False, indent=1)
@@ -683,7 +827,7 @@ def project_load():
     video = request.args.get("path", "")
     if not video:
         return jsonify({"ok": False}), 400
-    p = os.path.splitext(video)[0] + ".ssub.json"
+    p = _project_path(video)
     if not os.path.isfile(p):
         return jsonify({"ok": True, "project": None})
     try:
@@ -691,6 +835,70 @@ def project_load():
             return jsonify({"ok": True, "project": json.load(f), "path": p})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.get("/api/project/history")
+def project_history():
+    video = request.args.get("path", "")
+    if not video:
+        return jsonify({"ok": False}), 400
+    items = [
+        {"name": item["name"], "time": item["time"], "size": item["size"]}
+        for item in _history_files(video)
+    ]
+    return jsonify({"ok": True, "items": items})
+
+
+@app.post("/api/project/restore")
+def project_restore():
+    data = request.get_json(force=True) or {}
+    video = data.get("path") or ""
+    name = os.path.basename(data.get("name") or "")
+    if not video or not name:
+        return jsonify({"ok": False, "error": "缺少参数"}), 400
+    src = os.path.join(_history_dir(video), name)
+    if not (name.startswith("backup_") and name.endswith(".json") and os.path.isfile(src)):
+        return jsonify({"ok": False, "error": "历史版本不存在"}), 404
+    try:
+        with open(src, "r", encoding="utf-8") as f:
+            project = json.load(f)
+        _backup_project(video, force=True)
+        out = _project_path(video)
+        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(project, f, ensure_ascii=False, indent=1)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True, "project": project, "path": out})
+
+
+@app.post("/api/cache/clear")
+def cache_clear():
+    with JOBS_LOCK:
+        if any(not job.finished for job in JOBS.values()):
+            return jsonify({"ok": False, "error": "有任务正在运行，稍后再清理"}), 400
+    freed = 0
+    try:
+        for name in os.listdir(paths.TEMP_DIR):
+            p = os.path.join(paths.TEMP_DIR, name)
+            try:
+                if os.path.isdir(p):
+                    for root, _dirs, files in os.walk(p):
+                        for fn in files:
+                            try:
+                                freed += os.path.getsize(os.path.join(root, fn))
+                            except Exception:
+                                pass
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    freed += os.path.getsize(p)
+                    os.remove(p)
+            except Exception:
+                pass
+    finally:
+        paths.ensure_dir(THUMB_DIR)
+        paths.ensure_dir(WAVE_DIR)
+    return jsonify({"ok": True, "freed": freed})
 
 
 @app.get("/")

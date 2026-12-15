@@ -61,7 +61,7 @@ SubtitleLoom\
   SubtitleLoom.exe    <- double-click this
   README.txt            <- notes for end users (Chinese)
   _internal\            <- runtime and dependencies, don't delete
-  data\                 <- created on first run: settings, logs, temp files
+data\                 <- created on first run: settings, logs, temp files, project history
   models\               <- models land here after downloading
 ```
 
@@ -120,6 +120,9 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 - **Waveform timeline**: click to seek, drag a cue to move it, drag its edges to trim, scroll to zoom / drag empty space to pan / **Fit** shows the whole video
 - **Subtitle QC**: too short / fast / long line / overlap / missing translation / low confidence, with per-cue jump and one-click fixes for overlaps and short cues
 - Original and translation lines are independently editable (double-click either); ASS/SSA import and ASS styled export are supported
+- **Find & replace**: all / selected / current, original / translation, case sensitive, regex (`$1` groups); Ctrl+H
+- **Resume recognition**: progress is saved during transcription; after cancelling or an interruption, reopen the video and click **Resume** to process the rest
+- **Project & recovery**: recent projects, save a project copy, throttled autosave history (latest 20, restorable, current version backed up first), temporary cache cleanup
 - Player and cue list stay in sync: click a timestamp to jump, double-click to edit it, loop one cue, 0.5×–2× speed
 - Low-confidence highlighting, `▲/▼ suspicious` navigation, filters (numbers / too long), full-text search
 - Split long cues, merge neighbours, shift all times, **re-recognize a single cue** (with neighbour context)
@@ -224,6 +227,7 @@ app/
 tests/
   test_subtitles.py  subtitle parsing / export unit tests
   test_media.py      media timeout and encoder selection tests
+  test_projects.py   project history backup/restore tests
 tools/smoke.py       HTTP smoke test
 dev.cmd              quick start from source
 build.ps1            one-click packaging
@@ -240,12 +244,15 @@ Unit tests: `python -m unittest discover -s tests -t .`; HTTP smoke test: `pytho
 | GET | `/api/state` | settings, model list, ffmpeg status, GPU / encoder probe |
 | POST | `/api/jobs/model` · `/api/jobs/cuda` | download a recognition model · download the CUDA runtime (cuBLAS) |
 | POST | `/api/jobs/transcribe` | start recognition → job id |
+| POST | `/api/jobs/resume` | resume recognition from the saved breakpoint |
 | POST | `/api/jobs/retranscribe` | re-recognize a clip with context |
 | POST | `/api/jobs/ai` · `/api/jobs/compose` | AI proofread/translate · paragraph draft |
 | POST | `/api/jobs/burn` | burn in / mux subtitles |
 | GET | `/api/jobs/<id>/stream` | SSE: `progress` / `segment` / `log` / `done` / `error` |
 | POST | `/api/export` · `/api/import` | export (srt/vtt/ass/txt/docx/json) · import existing subtitles (srt/vtt/ass/ssa/txt/json) |
 | GET | `/api/waveform?path=` | audio waveform envelope for the timeline (cached per file mtime) |
+| GET | `/api/project/history` · `POST /api/project/restore` | list / restore project history versions |
+| POST | `/api/cache/clear` | clear temporary cache |
 | GET | `/api/text?lang=` | UI string pack (i18n) |
 
 ## Tech stack

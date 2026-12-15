@@ -19,6 +19,7 @@ const S = {
   undo: [],
   redo: [],
   dirty: false,
+  partial: false,
   job: null,
   rows: new Map(),
 };
@@ -183,6 +184,126 @@ function isLow(c) {
   return (c.conf !== undefined && c.conf !== null && c.conf < -0.75) || (c.end - c.start) < 0.35;
 }
 
+/* ----------------------------------------------------------- find / replace */
+
+function _escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function findSpec() {
+  const raw = $('#findText').value;
+  const literal = !$('#findRegex').checked;
+  return {
+    raw,
+    literal,
+    source: literal ? _escapeRegExp(raw) : raw,
+    flags: 'g' + ($('#findCase').checked ? '' : 'i'),
+    replacement: $('#replaceText').value,
+    scope: $('#findScope').value,
+    field: $('#findField').value,
+  };
+}
+
+function findScopeIndices(scope) {
+  if (scope === 'sel') return [...S.sel].filter(i => S.cues[i]).sort((a, b) => a - b);
+  if (scope === 'cur') return (S.active >= 0 && S.cues[S.active]) ? [S.active] : [];
+  return S.cues.map((_, i) => i);
+}
+
+function _findFields(field) {
+  return field === 'text' || field === 'text2' ? [field] : ['text', 'text2'];
+}
+
+function findPreview() {
+  const out = $('#findPreview');
+  if (!out) return;
+  const spec = findSpec();
+  if (!spec.raw) { out.textContent = ''; return; }
+  try { new RegExp(spec.source, spec.flags); }
+  catch (e) { out.textContent = t('find.badRegex'); return; }
+  const fields = _findFields(spec.field);
+  let cues = 0;
+  let total = 0;
+  for (const i of findScopeIndices(spec.scope)) {
+    const cue = S.cues[i];
+    let hit = false;
+    for (const f of fields) {
+      const s = String(cue[f] || '');
+      if (!s) continue;
+      const m = s.match(new RegExp(spec.source, spec.flags));
+      if (m) { hit = true; total += m.length; }
+    }
+    if (hit) cues++;
+  }
+  out.textContent = t('find.preview', null, { n: cues, m: total });
+}
+
+function openFind() {
+  if (!S.cues.length) { toast(t('toast.needCues'), 'err'); return; }
+  const q = $('#search').value.trim();
+  if (q) $('#findText').value = q;
+  $('#replaceText').value = '';
+  $('#findScope').value = 'all';
+  $('#findField').value = 'both';
+  $('#findCase').checked = false;
+  $('#findRegex').checked = false;
+  findPreview();
+  openModal($('#mFind'));
+  setTimeout(() => {
+    const el = $('#findText');
+    el.focus();
+    el.select();
+  }, 30);
+}
+
+function applyFindReplace() {
+  if (!S.cues.length) { toast(t('toast.needCues'), 'err'); return; }
+  const spec = findSpec();
+  if (!spec.raw) { toast(t('find.needText'), 'err'); return; }
+  if (spec.scope === 'sel' && !S.sel.size) { toast(t('find.needSel'), 'err'); return; }
+  if (spec.scope === 'cur' && S.active < 0) { toast(t('find.needCur'), 'err'); return; }
+  try { new RegExp(spec.source, spec.flags); }
+  catch (e) { toast(t('find.badRegex'), 'err'); return; }
+  const fields = _findFields(spec.field);
+  const changes = [];
+  let total = 0;
+  for (const i of findScopeIndices(spec.scope)) {
+    const cue = S.cues[i];
+    const edits = {};
+    let hit = false;
+    for (const f of fields) {
+      const s = String(cue[f] || '');
+      if (!s) continue;
+      const re = new RegExp(spec.source, spec.flags);
+      const matches = s.match(re);
+      if (!matches || !matches.length) continue;
+      const next = spec.literal
+        ? s.replace(new RegExp(spec.source, spec.flags), () => spec.replacement)
+        : s.replace(new RegExp(spec.source, spec.flags), spec.replacement);
+      if (next === s) continue;
+      hit = true;
+      total += matches.length;
+      edits[f] = (f === 'text2' && !next) ? null : next;
+    }
+    if (hit) changes.push({ cue, edits });
+  }
+  if (!changes.length) { toast(t('find.noMatch'), 'err'); return; }
+  snapshot();
+  for (const item of changes) {
+    for (const f of Object.keys(item.edits)) {
+      if (item.edits[f] === null) delete item.cue[f];
+      else {
+        item.cue[f] = item.edits[f];
+        if (f === 'text') item.cue.edited = true;
+      }
+    }
+  }
+  renderCues(); stats(); markDirty();
+  closeModal($('#mFind'));
+  toast(t('toast.replaced', null, { n: changes.length, m: total }), 'ok');
+  setStatus(t('toast.replaced', null, { n: changes.length, m: total }));
+}
+
 /* ---------------------------------------------------------------------- QC */
 
 const QC = {
@@ -340,28 +461,40 @@ function qcAutoFix() {
 /* ------------------------------------------------------------ undo / dirty */
 
 function snapshot() {
-  S.undo.push(JSON.stringify(S.cues));
+  S.undo.push(JSON.stringify({ cues: S.cues, partial: !!S.partial }));
   if (S.undo.length > 60) S.undo.shift();
   S.redo.length = 0;
 }
 
+function restoreUndoState(raw) {
+  const d = JSON.parse(raw);
+  if (Array.isArray(d)) {
+    S.cues = d;
+    return;
+  }
+  S.cues = d.cues || [];
+  S.partial = !!d.partial;
+  updatePartialUI();
+}
+
 function undo() {
   if (!S.undo.length) return;
-  S.redo.push(JSON.stringify(S.cues));
-  S.cues = JSON.parse(S.undo.pop());
+  S.redo.push(JSON.stringify({ cues: S.cues, partial: !!S.partial }));
+  restoreUndoState(S.undo.pop());
   S.sel.clear();
   renderCues(); stats(); markDirty();
 }
 
 function redo() {
   if (!S.redo.length) return;
-  S.undo.push(JSON.stringify(S.cues));
-  S.cues = JSON.parse(S.redo.pop());
+  S.undo.push(JSON.stringify({ cues: S.cues, partial: !!S.partial }));
+  restoreUndoState(S.redo.pop());
   S.sel.clear();
   renderCues(); stats(); markDirty();
 }
 
 let saveTimer = null;
+let saveChain = Promise.resolve();
 function markDirty() {
   S.dirty = true;
   $('#sbSave').textContent = t('footer.unsaved');
@@ -371,13 +504,37 @@ function markDirty() {
   }
 }
 
+function projectPayload() {
+  return {
+    cues: S.cues,
+    savedAt: Date.now(),
+    model: $('#selModel').value,
+    language: $('#selLang').value,
+    info: S.info,
+    partial: !!S.partial,
+  };
+}
+
 async function saveProject() {
   if (!S.path || !S.cues.length) return;
-  const r = await api('/api/project/save', {
-    path: S.path,
-    project: { cues: S.cues, savedAt: Date.now(), model: $('#selModel').value, language: $('#selLang').value, info: S.info },
+  const path = S.path;
+  const project = projectPayload();
+  saveChain = saveChain.catch(() => {}).then(async () => {
+    const r = await api('/api/project/save', { path, project });
+    if (r.ok) { S.dirty = false; $('#sbSave').textContent = t('footer.saved'); }
+    return r;
   });
-  if (r.ok) { S.dirty = false; $('#sbSave').textContent = t('footer.saved'); }
+  return saveChain;
+}
+
+let lastCheckpointAt = 0;
+
+function checkpointPartial() {
+  if (S.cfg?.ui?.autosave === false) return;
+  const now = Date.now();
+  if (now - lastCheckpointAt < 4000) return;
+  lastCheckpointAt = now;
+  if (S.partial && S.path && S.cues.length) saveProject().catch(() => {});
 }
 
 /* --------------------------------------------------------------- rendering */
@@ -398,6 +555,7 @@ function filtered() {
 function renderCues() {
   if (window.SLTimeline) SLTimeline.schedule();
   updateQCBadge();
+  updatePartialUI();
   const box = $('#cues');
   box.innerHTML = '';
   S.rows.clear();
@@ -862,8 +1020,9 @@ async function openSubtitle(path) {
   if (!r.cues || !r.cues.length) { toast(t('toast.noSubInFile'), 'err'); return; }
   snapshot();
   S.cues = r.cues;
+  S.partial = false;
   S.sel.clear();
-  renderCues(); stats(); markDirty();
+  renderCues(); stats(); markDirty(); updatePartialUI();
   toast(t('toast.imported', null, { n: r.cues.length }), 'ok');
 }
 
@@ -882,20 +1041,24 @@ async function openVideo(path) {
   video.load();
   if (window.SLTimeline) SLTimeline.attach(path, r.info);
   setStatus(t('toast.opened', null, { w: r.info.width, h: r.info.height, dur: fmtShort(r.info.duration) }));
-  S.cfg.ui.last_video = path;
-  api('/api/config', { ...S.cfg, ui: S.cfg.ui });
+  rememberRecent(path);
 
   const p = await api('/api/project/load?path=' + encodeURIComponent(path));
   if (p.ok && p.project && (p.project.cues || []).length) {
     S.cues = p.project.cues;
+    S.partial = !!p.project.partial;
     S.undo.length = 0; S.redo.length = 0;
     if (p.project.model) $('#selModel').value = p.project.model;
     if (p.project.language) $('#selLang').value = p.project.language;
     renderCues(); stats();
+    updatePartialUI();
     toast(t('toast.restored', null, { n: S.cues.length }), 'ok');
+    if (S.partial) toast(t('toast.partialLoaded', null, { n: S.cues.length }), '');
   } else {
     S.cues = [];
+    S.partial = false;
     renderCues(); stats();
+    updatePartialUI();
   }
 }
 
@@ -983,6 +1146,7 @@ async function doTranscribe() {
   if (!installed) { toast(t('toast.modelNotDownloaded'), 'err'); return; }
 
   const cues = [];
+  lastCheckpointAt = 0;
   const body = { path: S.path, model, language: $('#selLang').value };
   setStatus(t('toast.transcribing'));
   try {
@@ -990,21 +1154,265 @@ async function doTranscribe() {
       title: t('job.recognizing'),
       onSegment: (cue) => {
         cues.push(cue);
+        if (!S.partial) { S.partial = true; updatePartialUI(); }
+        S.cues = cues.slice();
         if (cues.length % 3 === 0 || cues.length < 5) {
-          S.cues = cues.slice();
           renderCues(); stats();
         }
+        checkpointPartial();
       },
     });
     S.cues = (data.cues || cues).slice();
+    S.partial = false;
     S.undo.length = 0; S.redo.length = 0;
     renderCues(); stats(); markDirty();
+    updatePartialUI();
+    await saveProject();
     toast(t('toast.recognizeDone', null, { n: S.cues.length, lang: data.language || '?' }), 'ok');
     if (data.fallback) toast(t('toast.gpuFallback', null, { msg: oneLine(data.fallback) }));
     setStatus(t('toast.transcribeDone') + ' · ' + (data.device === 'cuda' ? 'CUDA' : 'CPU'));
   } catch (e) {
     setStatus(t('toast.transcribeFailed'));
-    toast(t('toast.recognizeFailed', null, { msg: e.message }), 'err');
+    if (S.partial && S.cues.length) {
+      renderCues(); stats();
+      try { await saveProject(); } catch (err) {}
+      updatePartialUI();
+      toast(t('toast.recognizeFailedPartial', null, { msg: e.message, n: S.cues.length }), 'err');
+    } else {
+      toast(t('toast.recognizeFailed', null, { msg: e.message }), 'err');
+    }
+  }
+}
+
+function updatePartialUI() {
+  const btn = $('#btnResume');
+  if (!btn) return;
+  const show = !!(S.partial && S.path && S.cues.length);
+  btn.style.display = show ? '' : 'none';
+  if (show) {
+    const last = S.cues[S.cues.length - 1];
+    btn.title = t('top.resumeTip', null, { at: fmt(last.end).slice(0, 8) });
+  }
+}
+
+async function resumeRecognition() {
+  if (!S.path || !S.partial || !S.cues.length) return;
+  const model = $('#selModel').value;
+  const installedList = S.models.filter(m => m.installed);
+  if (!installedList.length) { toast(t('toast.noModelInstalled'), 'err'); renderModels(); openModal($('#mModels')); return; }
+  if (!model) { toast(t('toast.needModel'), 'err'); return; }
+  const installed = (S.models.find(m => m.id === model) || {}).installed;
+  if (!installed) { toast(t('toast.modelNotDownloaded'), 'err'); return; }
+  const last = S.cues[S.cues.length - 1];
+  const duration = Number(S.info?.duration || video.duration || 0);
+  if (duration > 0 && last.end >= duration - 0.2) {
+    S.partial = false;
+    updatePartialUI();
+    markDirty();
+    toast(t('toast.noRemain'), 'ok');
+    return;
+  }
+  const prompt = S.cues.slice(-2).map(c => c.text || c.text2 || '').filter(Boolean).join(' ');
+  setStatus(t('toast.resuming'));
+  try {
+    const data = await startJob('/api/jobs/resume', {
+      path: S.path, start: last.end, end: duration, model,
+      language: $('#selLang').value, prompt,
+    }, { title: t('job.resume') });
+    const got = (data.cues || []).filter(c => c.text);
+    snapshot();
+    S.cues = S.cues.concat(got);
+    S.sel.clear();
+    S.partial = false;
+    fixOverlaps();
+    renderCues(); stats(); markDirty(); updatePartialUI();
+    await saveProject();
+    toast(t('toast.resumeDone', null, { n: got.length }), 'ok');
+    if (data.fallback) toast(t('toast.gpuFallback', null, { msg: oneLine(data.fallback) }));
+    setStatus(t('toast.transcribeDone') + ' · ' + (data.device === 'cuda' ? 'CUDA' : 'CPU'));
+  } catch (e) {
+    setStatus(t('toast.transcribeFailed'));
+    updatePartialUI();
+    toast(t('toast.resumeFailed', null, { msg: e.message }), 'err');
+  }
+}
+
+/* ------------------------------------------------------- project manager */
+
+function projectFileFor(path) {
+  return path ? path.replace(/\.[^\\/.]+$/, '') + '.ssub.json' : '';
+}
+
+function rememberRecent(path) {
+  if (!S.cfg) return;
+  if (!S.cfg.ui) S.cfg.ui = {};
+  const old = Array.isArray(S.cfg.ui.recent) ? S.cfg.ui.recent : [];
+  S.cfg.ui.recent = [path, ...old.filter(p => p && p !== path)].slice(0, 12);
+  S.cfg.ui.last_video = path;
+  api('/api/config', { ...S.cfg, ui: S.cfg.ui });
+}
+
+function openProject() {
+  renderRecentProjects();
+  renderProjectCurrent();
+  loadProjectHistory();
+  openModal($('#mProject'));
+}
+
+function _projectEmpty(box, text) {
+  const d = document.createElement('div');
+  d.className = 'hint project-empty';
+  d.textContent = text;
+  box.appendChild(d);
+}
+
+function renderRecentProjects() {
+  const box = $('#recentList');
+  box.textContent = '';
+  const recent = Array.isArray(S.cfg?.ui?.recent) ? S.cfg.ui.recent : [];
+  if (!recent.length) { _projectEmpty(box, t('project.noRecent')); return; }
+  for (const p of recent) {
+    const row = document.createElement('div');
+    row.className = 'project-row';
+    const info = document.createElement('div');
+    info.className = 'grow';
+    const name = document.createElement('span');
+    name.className = 'project-name';
+    name.textContent = p.replace(/^.*[\\/]/, '') + (p === S.path ? ' · ' + t('project.currentTag') : '');
+    const pathEl = document.createElement('span');
+    pathEl.className = 'project-path';
+    pathEl.textContent = p;
+    pathEl.title = p;
+    info.append(name, pathEl);
+    const btn = document.createElement('button');
+    btn.className = 'sm';
+    btn.textContent = t('project.open');
+    btn.addEventListener('click', () => {
+      closeModal($('#mProject'));
+      openVideo(p);
+    });
+    row.append(info, btn);
+    box.appendChild(row);
+  }
+}
+
+function renderProjectCurrent() {
+  const cur = $('#projectCurrent');
+  const saveAs = $('#btnProjectSaveAs');
+  const folder = $('#btnProjectFolder');
+  if (!S.path) {
+    cur.textContent = t('project.noVideo');
+    saveAs.disabled = true;
+    folder.disabled = true;
+    return;
+  }
+  cur.textContent = t('project.currentFile', null, { path: projectFileFor(S.path) });
+  saveAs.disabled = !S.cues.length;
+  folder.disabled = false;
+}
+
+async function loadProjectHistory() {
+  const box = $('#projectHistory');
+  box.textContent = '';
+  if (!S.path) { _projectEmpty(box, t('project.noVideoHistory')); return; }
+  const path = S.path;
+  const d = document.createElement('div');
+  d.className = 'hint project-empty';
+  d.textContent = t('project.loading');
+  box.appendChild(d);
+  let r;
+  try { r = await api('/api/project/history?path=' + encodeURIComponent(path)); }
+  catch (e) { r = { ok: false, error: e.message }; }
+  if (S.path !== path) return;
+  box.textContent = '';
+  if (!r.ok) { _projectEmpty(box, t('project.historyError', null, { msg: r.error || '' })); return; }
+  const items = r.items || [];
+  if (!items.length) { _projectEmpty(box, t('project.noHistory')); return; }
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'project-row';
+    const info = document.createElement('div');
+    info.className = 'grow';
+    const name = document.createElement('span');
+    name.className = 'project-name';
+    let when = String(item.time);
+    try { when = new Date(item.time * 1000).toLocaleString(); } catch (e) {}
+    name.textContent = when;
+    const pathEl = document.createElement('span');
+    pathEl.className = 'project-path';
+    pathEl.textContent = item.name;
+    info.append(name, pathEl);
+    const size = document.createElement('span');
+    size.className = 'project-meta';
+    size.textContent = `${Math.max(1, Math.round((item.size || 0) / 1024))} KB`;
+    const btn = document.createElement('button');
+    btn.className = 'sm';
+    btn.textContent = t('project.restore');
+    btn.addEventListener('click', () => restoreHistory(item));
+    row.append(info, size, btn);
+    box.appendChild(row);
+  }
+}
+
+async function restoreHistory(item) {
+  const yes = await askConfirm(t('project.restoreTitle'), t('project.restoreAsk'));
+  if (!yes) return;
+  try {
+    const r = await api('/api/project/restore', { path: S.path, name: item.name });
+    if (!r.ok) throw new Error(r.error || t('project.restoreFailed'));
+    const p = r.project || {};
+    S.cues = p.cues || [];
+    S.partial = !!p.partial;
+    S.undo.length = 0;
+    S.redo.length = 0;
+    S.sel.clear();
+    S.active = -1;
+    if (p.model) $('#selModel').value = p.model;
+    if (p.language) $('#selLang').value = p.language;
+    renderCues(); stats(); updatePartialUI();
+    S.dirty = false;
+    $('#sbSave').textContent = t('footer.saved');
+    toast(t('toast.projectRestored'), 'ok');
+    renderProjectCurrent();
+    loadProjectHistory();
+  } catch (e) {
+    toast(t('toast.restoreFailed', null, { msg: e.message }), 'err');
+  }
+}
+
+async function pickProjectCopy() {
+  if (window.pywebview?.api?.save_project) {
+    return await window.pywebview.api.save_project(baseName(), defaultDir());
+  }
+  const r = await api('/api/dialog', {
+    kind: 'save', ext: 'ssub.json', name: `${baseName()}.ssub.json`, dir: defaultDir(),
+  });
+  return r.path || '';
+}
+
+async function saveProjectCopy() {
+  if (!S.path || !S.cues.length) { toast(t('toast.needCues'), 'err'); return; }
+  const dest = await pickProjectCopy();
+  if (!dest) return;
+  const r = await api('/api/project/save', { path: S.path, project: projectPayload(), dest });
+  if (!r.ok) { toast(t('toast.projectSaveAsFailed', null, { msg: r.error }), 'err'); return; }
+  toast(t('toast.projectSavedAs', null, { path: r.path }), 'ok');
+}
+
+function openProjectFolder() {
+  if (!S.path) return;
+  api('/api/reveal', { path: defaultDir() });
+}
+
+async function clearCache() {
+  const yes = await askConfirm(t('project.clearCacheTitle'), t('project.clearCacheAsk'));
+  if (!yes) return;
+  try {
+    const r = await api('/api/cache/clear', {});
+    if (!r.ok) throw new Error(r.error || t('project.cacheClearFailed'));
+    toast(t('toast.cacheCleared', null, { mb: ((r.freed || 0) / 1048576).toFixed(1) }), 'ok');
+  } catch (e) {
+    toast(t('toast.cacheClearFailed', null, { msg: e.message }), 'err');
   }
 }
 
@@ -1673,7 +2081,13 @@ function bindUI() {
   });
 
   $('#btnASR').addEventListener('click', doTranscribe);
+  $('#btnResume').addEventListener('click', resumeRecognition);
   $('#btnImportSub').addEventListener('click', openSubtitle);
+  $('#btnProject').addEventListener('click', openProject);
+  $('#projectClose').addEventListener('click', () => closeModal($('#mProject')));
+  $('#btnProjectSaveAs').addEventListener('click', saveProjectCopy);
+  $('#btnProjectFolder').addEventListener('click', openProjectFolder);
+  $('#btnClearCache').addEventListener('click', clearCache);
   $('#selModel').addEventListener('change', () => {
     $('#sbModel').textContent = t('footer.model') + ' ' + $('#selModel').value;
     S.cfg.model = $('#selModel').value;
@@ -1721,6 +2135,12 @@ function bindUI() {
   });
 
   $('#btnExport').addEventListener('click', openExport);
+  $('#btnFind').addEventListener('click', openFind);
+  $('#findCancel').addEventListener('click', () => closeModal($('#mFind')));
+  $('#findGo').addEventListener('click', applyFindReplace);
+  $('#mFind').addEventListener('click', e => { if (e.target.id === 'mFind') closeModal($('#mFind')); });
+  $('#mFind').addEventListener('input', findPreview);
+  $('#mFind').addEventListener('change', findPreview);
   $('#btnQC').addEventListener('click', openQC);
   $('#qcClose').addEventListener('click', () => closeModal($('#mQC')));
   $('#qcFix').addEventListener('click', qcAutoFix);
@@ -1798,6 +2218,11 @@ function bindUI() {
   $('#jobClose').addEventListener('click', () => closeModal($('#mJob')));
 
   document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h' && !document.querySelector('.modal-mask.show')) {
+      e.preventDefault();
+      openFind();
+      return;
+    }
     if (e.target.matches('input, textarea, [contenteditable="true"]')) return;
     if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
@@ -1836,6 +2261,7 @@ function bindUI() {
   $('#mAI').addEventListener('click', e => { if (e.target.id === 'mAI') closeModal($('#mAI')); });
   $('#mSettings').addEventListener('click', e => { if (e.target.id === 'mSettings') closeModal($('#mSettings')); });
   $('#mModels').addEventListener('click', e => { if (e.target.id === 'mModels') closeModal($('#mModels')); });
+  $('#mProject').addEventListener('click', e => { if (e.target.id === 'mProject') closeModal($('#mProject')); });
 }
 
 /* -------------------------------------------------------------------- boot */

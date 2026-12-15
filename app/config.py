@@ -52,6 +52,7 @@ DEFAULTS = {
     },
     "ui": {
         "last_video": "",
+        "recent": [],
         "autosave": True,
         "font_scale": 1.0,
     },

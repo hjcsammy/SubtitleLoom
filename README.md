@@ -103,7 +103,8 @@ python -m venv .venv
 | 项 | 说明 |
 |---|---|
 | 模型 | tiny · base · small · medium · large-v3-turbo · large-v3，可在应用内下载/删除 |
-| 运行位置 | CPU int8 为主；检测到可用 CUDA 会尝试 GPU（见[已知限制](#已知限制)） |
+| 运行位置 | CPU int8 默认；NVIDIA 显卡可在设置里一键下载 CUDA 运行库，自动使用 GPU（int8_float32，兼容 GTX 10xx），失败自动回退 CPU |
+| GPU 运行库 | 检测到 NVIDIA 驱动但缺少 cuBLAS 时，设置 → 识别 可一键下载（约 530MB，占用约 740MB 磁盘） |
 | 语言 | 中文 / 英语 / 日语 / 韩语 / 粤语 / 自动检测 |
 | 提示词 | 一段背景信息能明显减少同音错字（如“人工智能”被听成“人工只能”） |
 | 纠错词表 | 每行 `错误=>正确`，识别后和 AI 润色后各替换一遍，钉死专有名词、固定写法 |
@@ -144,7 +145,7 @@ python -m venv .venv
 ### 合成视频
 
 - **软字幕轨**：只封装字幕，几秒完成，播放器里可开关
-- **烧录**：字体/字号/颜色/描边/位置可调，12 分钟视频约 1/3~1 倍时长（CPU 重编码）
+- **烧录**：字体/字号/颜色/描边/位置可调；默认优先 NVENC / QSV / AMF 硬件编码，不可用自动回退 CPU
 
 ### 界面
 
@@ -174,10 +175,11 @@ python -m venv .venv
 
 **便携版不含模型。** 模型 0.1~2.9GB，为控制体积不打包，首次运行需要联网下载一次。
 
-**GPU 通路比较脆弱。**
-存在 `nvcuda.dll` 就会尝试 CUDA + float16，但 CUDA 12 版本需要 cuBLAS / cudart DLL 才能真跑；
-Pascal 架构（如 GTX 1060）不支持高效 fp16，会回退到 CPU。也就是说“有显卡”不等于“用上了显卡”，
-大部分机器实际在 CPU 上跑。
+**GPU 加速需要 NVIDIA 驱动 + cuBLAS 运行库。**
+程序会检测显卡驱动；缺少运行库时，可在「设置 → 识别 → GPU 加速」一键下载约 530MB 的 cuBLAS
+（占用约 740MB 磁盘）。下载后自动使用 GPU（`int8_float32`，GTX 10xx 等 Pascal 显卡也兼容；
+float16 在 Pascal 上不可用）。没有 NVIDIA 显卡、驱动缺失或初始化失败时会自动回退 CPU，
+状态栏和任务日志都会说明。
 
 **长视频加中文大模型在纯 CPU 上仍然慢。** 12 分钟视频用 `large-v3` + beam 5 可能要十几分钟。
 
@@ -200,7 +202,8 @@ Pascal 架构（如 GTX 1060）不支持高效 fp16，会回退到 CPU。也就�
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/state` | 设置、模型列表、ffmpeg 状态、CUDA 探测 |
+| GET | `/api/state` | 设置、模型列表、ffmpeg 状态、GPU / 编码器探测 |
+| POST | `/api/jobs/model` · `/api/jobs/cuda` | 下载识别模型 · 下载 CUDA 运行库（cuBLAS） |
 | POST | `/api/jobs/transcribe` | 开始识别 → 返回 job id |
 | POST | `/api/jobs/retranscribe` | 重识别某一片段（带前后文提示词） |
 | POST | `/api/jobs/ai` · `/api/jobs/compose` | AI 校对/翻译 · 整理成段落稿 |
@@ -236,6 +239,7 @@ app/
   main.py            入口：单实例、拉起引擎进程、开窗口、拖拽
   server.py          Flask API（SSE 任务流、导出、烧录、AI）
   asr.py             faster-whisper 封装（模型缓存、流式分段、文本规范化）
+  gpu.py             CUDA / cuBLAS 运行库检测、下载与启用
   media.py           ffmpeg/ffprobe（探测、抽音轨、截帧、波形、烧录）
   subtitles.py       字幕解析/导出（SRT/VTT/TXT/DOCX/JSON/ASS）
   models_registry.py 模型目录 + 断点续传下载（hf-mirror / ModelScope 自动切源）
@@ -252,7 +256,7 @@ tools/
   make_icon.py       生成图标
 tests/
   test_subtitles.py  字幕解析 / 导出单元测试
-  test_media.py      媒体命令超时测试
+  test_media.py      媒体超时与编码器选择测试
 dev.cmd              源码快速启动
 build.ps1            一键打包
 ```

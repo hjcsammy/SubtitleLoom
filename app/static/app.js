@@ -1000,7 +1000,8 @@ async function doTranscribe() {
     S.undo.length = 0; S.redo.length = 0;
     renderCues(); stats(); markDirty();
     toast(t('toast.recognizeDone', null, { n: S.cues.length, lang: data.language || '?' }), 'ok');
-    setStatus(t('toast.transcribeDone'));
+    if (data.fallback) toast(t('toast.gpuFallback', null, { msg: oneLine(data.fallback) }));
+    setStatus(t('toast.transcribeDone') + ' · ' + (data.device === 'cuda' ? 'CUDA' : 'CPU'));
   } catch (e) {
     setStatus(t('toast.transcribeFailed'));
     toast(t('toast.recognizeFailed', null, { msg: e.message }), 'err');
@@ -1145,6 +1146,8 @@ function openBurn() {
   $('#bnMargin').value = st.margin_v ?? 36;
   $('#bnBilingual').checked = false;
   $('#bnSoft').checked = !!st.soft;
+  $('#bnEncoder').value = st.encoder || 'auto';
+  syncEncoderOptions();
   openModal($('#mBurn'));
 }
 
@@ -1157,6 +1160,7 @@ async function doBurn() {
     size: Number($('#bnSize').value),
     outline: Number($('#bnOutline').value),
     margin_v: Number($('#bnMargin').value),
+    encoder: $('#bnEncoder').value,
     soft: $('#bnSoft').checked,
   };
   closeModal($('#mBurn'));
@@ -1348,12 +1352,21 @@ async function quickPolish() {
 
 /* ---------------------------------------------------------------- settings */
 
+function openSettings(tab = 'asr') {
+  fillSettings();
+  openModal($('#mSettings'));
+  const btn = document.querySelector(`#setTabs button[data-tab="${tab}"]`);
+  if (btn) btn.click();
+}
+
 function fillSettings() {
   const c = S.cfg;
   renderLanguageOptions();
   $('#cfgTheme').value = Theme.mode;
   $('#cfgModel').value = c.model;
   $('#cfgLang').value = c.language;
+  $('#cfgDevice').value = c.device || 'auto';
+  updateGpuUI();
   $('#cfgCompute').value = c.compute_type;
   $('#cfgThreads').value = c.cpu_threads;
   $('#cfgBeam').value = c.beam_size;
@@ -1373,6 +1386,8 @@ function fillSettings() {
   $('#cbBold').checked = !!b.bold;
   $('#cbCrf').value = b.crf ?? 20;
   $('#cbPreset').value = b.preset || 'veryfast';
+  $('#cbEncoder').value = b.encoder || 'auto';
+  syncEncoderOptions();
   $('#cbSoft').checked = !!b.soft;
   const d = c.docx || {};
   $('#dxTitle').value = d.title || '';
@@ -1422,6 +1437,7 @@ async function saveSettings() {
     model: $('#cfgModel').value,
     language: $('#cfgLang').value,
     compute_type: $('#cfgCompute').value,
+    device: $('#cfgDevice').value,
     cpu_threads: Number($('#cfgThreads').value) || 0,
     beam_size: Number($('#cfgBeam').value) || 5,
     vad: $('#cfgVad').checked,
@@ -1435,6 +1451,7 @@ async function saveSettings() {
       outline_color: $('#cbOutlineColor').value, outline: Number($('#cbOutline').value),
       margin_v: Number($('#cbMargin').value), alignment: Number($('#cbAlign').value),
       bold: $('#cbBold').checked, crf: Number($('#cbCrf').value), preset: $('#cbPreset').value,
+      encoder: $('#cbEncoder').value,
       soft: $('#cbSoft').checked,
     },
     docx: {
@@ -1557,6 +1574,8 @@ async function refreshState() {
   if (!st.ok) return;
   S.cfg = st.config;
   S.app = st.app || {};
+  S.gpu = st.gpu || {};
+  S.encoders = st.encoders || [];
   S.cfg._data_dir = st.data_dir;
   S.cfg._models_dir = st.models_dir;
   S.models = st.models;
@@ -1592,8 +1611,54 @@ async function refreshState() {
   cfgSel.value = st.config.model;
   $('#selLang').value = st.config.language;
   $('#sbModel').textContent = t('footer.model') + ' ' + (want || '-');
+  updateGpuUI();
   $('#sbFfmpeg').textContent = st.ffmpeg.includes('version') ? t('footer.ffmpegReady') : t('footer.ffmpegMissing');
   $('#sbFfmpeg').title = st.ffmpeg;
+  syncEncoderOptions();
+}
+
+function updateGpuUI() {
+  const g = S.gpu || {};
+  const gpuEl = $('#sbGpu');
+  if (!gpuEl) return;
+  if (g.ready) {
+    gpuEl.textContent = t('footer.gpuReady');
+    gpuEl.title = t('footer.gpuReadyTip');
+    gpuEl.className = 'pill good';
+  } else if (g.driver) {
+    gpuEl.textContent = t('footer.gpuMissing');
+    gpuEl.title = t('footer.gpuMissingTip', null, { libs: (g.missing || []).join(', ') || '-' });
+    gpuEl.className = 'pill warn';
+  } else {
+    gpuEl.textContent = t('footer.gpuCpu');
+    gpuEl.title = t('footer.gpuCpuTip');
+    gpuEl.className = 'pill off';
+  }
+  const line = $('#cfgGpuStatus');
+  if (line) {
+    if (g.ready) line.textContent = t('settings.asr.gpuReady');
+    else if (g.driver) line.textContent = t('settings.asr.gpuMissing', null, { libs: (g.missing || []).join(', ') || '-' });
+    else line.textContent = t('settings.asr.gpuCpu');
+  }
+  const btn = $('#btnGpuInstall');
+  if (btn) btn.style.display = (g.driver && !g.ready) ? '' : 'none';
+}
+
+function syncEncoderOptions() {
+  const usable = new Set(S.encoders || []);
+  if (!usable.size) return;
+  const map = { cpu: 'libx264', nvenc: 'h264_nvenc', qsv: 'h264_qsv', amf: 'h264_amf' };
+  for (const sel of [$('#bnEncoder'), $('#cbEncoder')]) {
+    if (!sel) continue;
+    for (const opt of sel.options) {
+      const codec = map[opt.value];
+      if (!codec) continue;
+      const ok = usable.has(codec);
+      opt.disabled = !ok;
+      opt.title = ok ? '' : t('encoder.unavailable');
+    }
+    if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = 'auto';
+  }
 }
 
 function bindUI() {
@@ -1687,7 +1752,21 @@ function bindUI() {
     $('#aiTargetRow').style.display = $('#aiMode').value === 'translate' ? '' : 'none';
   });
 
-  $('#btnSettings').addEventListener('click', () => { fillSettings(); openModal($('#mSettings')); });
+  $('#btnSettings').addEventListener('click', () => openSettings('asr'));
+  $('#sbGpu').addEventListener('click', () => openSettings('asr'));
+  $('#btnGpuInstall').addEventListener('click', async () => {
+    const yes = await askConfirm(t('settings.asr.gpuInstallTitle'), t('settings.asr.gpuInstallConfirm'));
+    if (!yes) return;
+    closeModal($('#mSettings'));
+    try {
+      const data = await startJob('/api/jobs/cuda', {}, { title: t('job.gpuInstall') });
+      if (data.status) S.gpu = data.status;
+      updateGpuUI();
+      if (S.gpu && S.gpu.ready) toast(t('toast.gpuInstalled'), 'ok');
+    } catch (e) {
+      toast(t('toast.gpuInstallFailed', null, { msg: oneLine(e.message) }), 'err');
+    }
+  });
   $('#setCancel').addEventListener('click', () => closeModal($('#mSettings')));
   $('#setSave').addEventListener('click', saveSettings);
   $$('#setTabs button').forEach(b => b.addEventListener('click', () => {

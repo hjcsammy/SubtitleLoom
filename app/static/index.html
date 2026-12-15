@@ -181,6 +181,7 @@
 
 <div class="statusbar">
   <span class="pill" id="sbModel"></span>
+  <span class="pill" id="sbGpu" title=""></span>
   <span class="pill" id="sbFfmpeg"></span>
   <span id="sbMsg" data-i18n="footer.ready">就绪</span>
   <span class="grow"></span>
@@ -236,6 +237,17 @@
           <option value="ko" data-i18n="lang.ko">韩语</option>
           <option value="yue" data-i18n="lang.yue">粤语</option>
         </select></div>
+        <div class="field"><label data-i18n="settings.asr.device">识别设备</label><select id="cfgDevice">
+          <option value="auto" data-i18n="settings.asr.deviceAuto">自动（优先 GPU）</option>
+          <option value="cpu" data-i18n="settings.asr.deviceCpu">仅 CPU（最稳定）</option>
+          <option value="cuda" data-i18n="settings.asr.deviceCuda">CUDA（GPU）</option>
+        </select></div>
+        <div class="field" style="align-items:flex-start"><label data-i18n="settings.asr.gpu">GPU 加速</label>
+          <div class="grow">
+            <div class="hint" id="cfgGpuStatus" style="margin:0"></div>
+            <button class="sm" id="btnGpuInstall" style="display:none;margin-top:6px" data-i18n="settings.asr.installGpu">下载 CUDA 运行库（约 530MB）</button>
+          </div>
+        </div>
         <div class="field"><label data-i18n="settings.asr.compute">计算精度</label><select id="cfgCompute">
           <option value="int8" data-i18n="settings.asr.computeInt8">int8（最快，推荐 CPU）</option>
           <option value="int8_float32">int8_float32</option>
@@ -284,6 +296,14 @@
             <option>ultrafast</option><option>veryfast</option><option>faster</option><option>medium</option><option>slow</option>
           </select></div>
         </div>
+        <div class="field"><label data-i18n="encoder.label">视频编码器</label><select id="cbEncoder">
+          <option value="auto" data-i18n="encoder.auto">自动（优先硬件）</option>
+          <option value="cpu" data-i18n="encoder.cpu">CPU（libx264）</option>
+          <option value="nvenc" data-i18n="encoder.nvenc">NVIDIA NVENC</option>
+          <option value="qsv" data-i18n="encoder.qsv">Intel Quick Sync</option>
+          <option value="amf" data-i18n="encoder.amf">AMD AMF</option>
+        </select></div>
+        <div class="hint" data-i18n="encoder.hint">硬件编码更快；显卡或驱动不支持时会自动回退到 CPU。</div>
         <div class="field"><label data-i18n="settings.burn.soft">内嵌字幕轨</label><input type="checkbox" id="cbSoft">
           <span class="hint" data-i18n="settings.burn.softHint">勾选=只封装字幕轨（秒出，可开关）；不勾=烧录进画面</span></div>
       </div>
@@ -401,6 +421,14 @@
         <div class="field" style="width:110px"><label style="width:40px" data-i18n="burn.size">字号</label><input type="number" id="bnSize" min="8" max="90"></div>
         <div class="field" style="width:130px"><label style="width:60px" data-i18n="burn.outline">描边</label><input type="number" id="bnOutline" min="0" max="8" step="0.5"></div>
       </div>
+      <div class="field"><label data-i18n="encoder.label">视频编码器</label><select id="bnEncoder">
+        <option value="auto" data-i18n="encoder.auto">自动（优先硬件）</option>
+        <option value="cpu" data-i18n="encoder.cpu">CPU（libx264）</option>
+        <option value="nvenc" data-i18n="encoder.nvenc">NVIDIA NVENC</option>
+        <option value="qsv" data-i18n="encoder.qsv">Intel Quick Sync</option>
+        <option value="amf" data-i18n="encoder.amf">AMD AMF</option>
+      </select></div>
+      <div class="hint" data-i18n="encoder.hint">硬件编码更快；显卡或驱动不支持时会自动回退到 CPU。</div>
       <div class="row">
         <div class="field"><label data-i18n="burn.margin">底部距离</label><input type="number" id="bnMargin" min="0" max="400"></div>
         <div class="field"><label data-i18n="burn.bilingual">双语</label><input type="checkbox" id="bnBilingual"></div>

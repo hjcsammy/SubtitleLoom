@@ -9,6 +9,7 @@ DEFAULTS = {
     "language": "zh",
     "model": "large-v3",
     "compute_type": "int8",
+    "device": "auto",           # auto / cpu / cuda
     "cpu_threads": 0,          # 0 -> auto
     "beam_size": 5,
     "auto_split": True,
@@ -31,6 +32,7 @@ DEFAULTS = {
         "bold": False,
         "crf": 20,
         "preset": "veryfast",
+        "encoder": "auto",     # auto / cpu / nvenc / qsv / amf
         "soft": False,
     },
     "docx": {

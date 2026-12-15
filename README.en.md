@@ -108,7 +108,8 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 | Item | Details |
 |---|---|
 | Models | tiny · base · small · medium · large-v3-turbo · large-v3, downloadable in-app |
-| Where it runs | CPU int8 by default; tries CUDA when available (see [limitations](#known-limitations)) |
+| Where it runs | CPU int8 by default; with an NVIDIA GPU, download the CUDA runtime in Settings to use the GPU automatically (`int8_float32`, Pascal/GTX 10xx compatible); fall back to CPU on failure |
+| GPU runtime | When an NVIDIA driver is present but cuBLAS is missing, Settings → Recognition offers a one-click download (~530 MB, ~740 MB on disk) |
 | Languages | Chinese / English / Japanese / Korean / Cantonese / auto-detect |
 | Initial prompt | A sentence of background context cuts homophone errors noticeably |
 | Corrections | `wrong=>right` per line, applied after recognition and after AI polish |
@@ -150,8 +151,7 @@ The key stays in `data\settings.json` on your machine.
 ### Burn-in
 
 - **Soft subtitle track**: mux only, takes seconds, toggleable in any player
-- **Burn-in**: font / size / colour / outline / position are configurable; a 12-minute video takes
-  roughly 1/3 to 1× its duration (CPU re-encode)
+- **Burn-in**: font / size / colour / outline / position are configurable; auto prefers NVENC / QSV / AMF hardware encoding and falls back to CPU when unavailable
 
 ### Interface
 
@@ -181,8 +181,11 @@ Same machine (i7-13700K, int8, 16 threads, 60 s audio, idle):
 
 **The portable build has no models.** They are 0.1–2.9 GB, so the zip ships without them; first run needs a download.
 
-**The GPU path is fragile.** A CUDA-capable machine needs cuBLAS / cudart DLLs for CUDA 12, and Pascal cards
-(GTX 1060 and friends) have no fast fp16, so they fall back to CPU. In practice most users run on the CPU.
+**GPU acceleration needs an NVIDIA driver and the cuBLAS runtime.**
+The app detects the driver first; if the runtime is missing, **Settings → Recognition → GPU acceleration**
+offers a one-click download of about 530 MB (about 740 MB on disk). GPU mode uses `int8_float32`, which also
+works on Pascal cards such as the GTX 10xx (float16 is unavailable there). Without an NVIDIA GPU, a driver, or
+when initialisation fails, recognition falls back to CPU and says so in the status bar and job log.
 
 **Long videos on plain CPU are still slow.** A 12-minute video with `large-v3` at beam 5 can take a quarter of an hour.
 
@@ -207,6 +210,7 @@ app/
   main.py            entry point: single instance, engine process, window, drag & drop
   server.py          Flask API (SSE jobs, export, burn, AI)
   asr.py             faster-whisper wrapper (model cache, streaming segments, normalisation)
+  gpu.py             CUDA / cuBLAS runtime detection, download and activation
   media.py           ffmpeg/ffprobe (probe, extract audio, thumbnails, waveform, burn)
   subtitles.py       parse/export (SRT/VTT/TXT/DOCX/JSON/ASS)
   models_registry.py model catalog + resumable download (hf-mirror / ModelScope fallback)
@@ -219,7 +223,7 @@ app/
   locales/           zh-Hans.json · en.json
 tests/
   test_subtitles.py  subtitle parsing / export unit tests
-  test_media.py      media helper timeout test
+  test_media.py      media timeout and encoder selection tests
 tools/smoke.py       HTTP smoke test
 dev.cmd              quick start from source
 build.ps1            one-click packaging
@@ -233,7 +237,8 @@ Unit tests: `python -m unittest discover -s tests -t .`; HTTP smoke test: `pytho
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/state` | settings, model list, ffmpeg status, CUDA probe |
+| GET | `/api/state` | settings, model list, ffmpeg status, GPU / encoder probe |
+| POST | `/api/jobs/model` · `/api/jobs/cuda` | download a recognition model · download the CUDA runtime (cuBLAS) |
 | POST | `/api/jobs/transcribe` | start recognition → job id |
 | POST | `/api/jobs/retranscribe` | re-recognize a clip with context |
 | POST | `/api/jobs/ai` · `/api/jobs/compose` | AI proofread/translate · paragraph draft |

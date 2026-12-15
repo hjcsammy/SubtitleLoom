@@ -3,9 +3,10 @@ import os
 import re
 import threading
 
-from . import glossary, paths
+from . import glossary, gpu, paths
 
 _MODELS = {}
+_MODEL_INFO = {}
 _LOCK = threading.Lock()
 
 CJK = re.compile(r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]")
@@ -58,7 +59,8 @@ def cuda_available() -> bool:
         return False
 
 
-def load_model(model_id: str, compute_type: str = "int8", cpu_threads: int = 0, device: str = "auto"):
+def _load_model_with_info(model_id: str, compute_type: str = "int8", cpu_threads: int = 0, device: str = "auto"):
+    gpu.activate()
     from faster_whisper import WhisperModel
 
     path = os.path.join(paths.MODELS_DIR, model_id)
@@ -67,36 +69,71 @@ def load_model(model_id: str, compute_type: str = "int8", cpu_threads: int = 0, 
     if not cpu_threads or cpu_threads <= 0:
         cpu_threads = max(4, min(16, (os.cpu_count() or 8)))
 
-    dev = device
-    if dev == "auto":
-        dev = "cuda" if cuda_available() else "cpu"
+    requested = device or "auto"
+    status = gpu.status()
+    fallback = ""
+    if requested == "cpu":
+        dev = "cpu"
+    elif not status["driver"]:
+        dev = "cpu"
+        if requested == "cuda":
+            fallback = "未检测到 NVIDIA 显卡驱动"
+    elif not status["ready"]:
+        dev = "cpu"
+        if status["missing"]:
+            fallback = "缺少 CUDA 运行库：" + " / ".join(status["missing"])
+        else:
+            fallback = "未检测到可用的 CUDA 运行库"
+    else:
+        dev = "cuda"
     ctype = compute_type
     if dev == "cuda":
-        ctype = "float16"
+        # int8_float32 works on Pascal (GTX 10xx) as well as newer GPUs;
+        # float16 is refused there by CTranslate2.
+        if not ctype or ctype == "int8":
+            ctype = "int8_float32"
     elif ctype in ("float16", "int8_float16"):
         ctype = "int8"
 
     key = (path, dev, ctype, cpu_threads)
     with _LOCK:
         if key in _MODELS:
-            return _MODELS[key]
+            return _MODELS[key], dict(_MODEL_INFO.get(key) or {})
     try:
         m = WhisperModel(path, device=dev, compute_type=ctype, cpu_threads=cpu_threads)
-    except Exception:
+    except Exception as e:
         if dev == "cuda":
+            reason = f"CUDA 初始化失败：{type(e).__name__}: {e}"
+            fallback = (fallback + "；" + reason) if fallback else reason
             m = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
             dev, ctype = "cpu", "int8"
         else:
             raise
+    key = (path, dev, ctype, cpu_threads)
+    info = {
+        "device": dev,
+        "compute_type": ctype,
+        "requested_device": requested,
+        "fallback": fallback[:500],
+    }
     with _LOCK:
-        _MODELS[key] = m
-    return m
+        if key not in _MODELS:
+            _MODELS[key] = m
+            _MODEL_INFO[key] = info
+        else:
+            m = _MODELS[key]
+            info = dict(_MODEL_INFO.get(key) or info)
+    return m, info
+
+
+def load_model(model_id: str, compute_type: str = "int8", cpu_threads: int = 0, device: str = "auto"):
+    return _load_model_with_info(model_id, compute_type, cpu_threads, device)[0]
 
 
 def transcribe(audio_path: str, opts: dict, on_segment=None, cancel: threading.Event | None = None) -> dict:
     """Run transcription; call on_segment(cue) for each accepted segment."""
     model_id = opts.get("model") or "large-v3"
-    model = load_model(
+    model, model_info = _load_model_with_info(
         model_id,
         compute_type=opts.get("compute_type") or "int8",
         cpu_threads=int(opts.get("cpu_threads") or 0),
@@ -143,4 +180,8 @@ def transcribe(audio_path: str, opts: dict, on_segment=None, cancel: threading.E
         "language": getattr(info, "language", None),
         "language_probability": round(float(getattr(info, "language_probability", 0.0) or 0.0), 3),
         "duration": round(float(getattr(info, "duration", 0.0) or 0.0), 3),
+        "device": model_info.get("device", "cpu"),
+        "compute_type": model_info.get("compute_type", ""),
+        "requested_device": model_info.get("requested_device", opts.get("device") or "auto"),
+        "fallback": model_info.get("fallback", ""),
     }

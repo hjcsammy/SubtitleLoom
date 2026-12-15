@@ -1039,6 +1039,10 @@ main {
   opacity: .8;
   vertical-align: 1px;
 }
+#sbGpu { cursor: pointer; }
+.statusbar .pill.good::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.statusbar .pill.warn::before { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+.statusbar .pill.off::before { background: var(--dim); box-shadow: none; }
 
 /* ------------------------------------------------------------------ modals */
 

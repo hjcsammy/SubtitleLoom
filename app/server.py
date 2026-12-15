@@ -12,7 +12,7 @@ import uuid
 from flask import Flask, Response, abort, jsonify, request, send_file, stream_with_context
 
 from . import ai as ai_mod
-from . import asr, config, glossary, i18n, info as app_info, media, models_registry, paths, subtitles
+from . import asr, config, glossary, gpu, i18n, info as app_info, media, models_registry, paths, subtitles
 
 app = Flask(__name__, static_folder=paths.STATIC_DIR, static_url_path="/static")
 app.config["JSON_AS_ASCII"] = False
@@ -118,6 +118,8 @@ def state():
         "models": models_registry.catalog(),
         "ffmpeg": _FFMPEG_LINE,
         "cuda": asr.cuda_available(),
+        "gpu": gpu.status(),
+        "encoders": media.usable_h264_encoders(),
         "cpu_count": os.cpu_count(),
         "data_dir": paths.DATA_DIR,
         "models_dir": paths.MODELS_DIR,
@@ -277,6 +279,7 @@ def _opts_from(data: dict) -> dict:
         "model": data.get("model") or cfg.get("model") or "large-v3",
         "language": data.get("language") or cfg.get("language") or "zh",
         "compute_type": data.get("compute_type") or cfg.get("compute_type") or "int8",
+        "device": data.get("device") or cfg.get("device") or "auto",
         "cpu_threads": data.get("cpu_threads") or cfg.get("cpu_threads") or 0,
         "beam_size": data.get("beam_size") or cfg.get("beam_size") or 5,
         "vad": data.get("vad", cfg.get("vad", True)),
@@ -312,6 +315,9 @@ def _transcribe_worker(job: Job, video: str, opts: dict):
         result = asr.transcribe(wav, opts, on_segment=on_segment, cancel=job.cancel)
         if job.cancel.is_set():
             raise RuntimeError("cancelled")
+        job.log(f"识别设备：{str(result.get('device') or 'cpu').upper()} · {result.get('compute_type') or ''}")
+        if result.get("fallback"):
+            job.log(f"未使用 GPU：{result['fallback']}")
         cues = result["cues"]
         if opts.get("auto_split", True):
             cues = subtitles.split_long(cues, float(opts.get("auto_split_sec") or 8.0), 26)
@@ -322,6 +328,10 @@ def _transcribe_worker(job: Job, video: str, opts: dict):
             language_probability=result.get("language_probability"),
             duration=duration,
             media=info,
+            device=result.get("device"),
+            compute_type=result.get("compute_type"),
+            requested_device=result.get("requested_device"),
+            fallback=result.get("fallback"),
         )
     except Exception as e:
         job.error("已取消" if str(e) == "cancelled" else str(e))
@@ -364,6 +374,8 @@ def _retranscribe_worker(job: Job, video: str, start: float, end: float, opts: d
         o["vad"] = False
         job.progress(0.2, "重新识别…")
         res = asr.transcribe(wav, o, cancel=job.cancel)
+        if res.get("fallback"):
+            job.log(f"未使用 GPU：{res['fallback']}")
         span = e - s
         cues = []
         for c in res["cues"]:
@@ -411,7 +423,8 @@ def _burn_worker(job: Job, video: str, cues: list, out: str, style: dict, biling
         info = media.probe(video)
         job.progress(0.01, "开始合成…")
         media.burn(video, srt_path, out, style, float(info.get("duration") or 0),
-                   progress=lambda p: job.progress(p, "合成中…"), cancel=job.cancel, soft=soft)
+                   progress=lambda p: job.progress(p, "合成中…"), cancel=job.cancel,
+                   soft=soft, log=job.log)
         job.done(path=out)
     except Exception as e:
         job.error("已取消" if str(e) == "cancelled" else str(e))
@@ -515,6 +528,32 @@ def start_model_download():
     if not models_registry.by_id(mid):
         return jsonify({"ok": False, "error": "未知模型"}), 400
     job = _start(_model_worker, mid, kind="model")
+    return jsonify({"ok": True, "job": job.id})
+
+
+def _cuda_worker(job: Job):
+    try:
+        if not gpu.status().get("driver"):
+            raise RuntimeError("未检测到 NVIDIA 显卡驱动")
+        job.progress(0.01, "准备下载 CUDA 运行库…")
+        st = gpu.install_cublas(
+            progress=lambda p, text: job.progress(p, text),
+            cancel=job.cancel,
+            log=job.log,
+        )
+        if not st.get("ready"):
+            raise RuntimeError("CUDA 运行库安装后仍无法启用")
+        job.progress(1.0, "CUDA 运行库就绪")
+        job.done(status=st)
+    except Exception as e:
+        job.error("已取消" if str(e) == "cancelled" else str(e))
+
+
+@app.post("/api/jobs/cuda")
+def start_cuda_install():
+    if not gpu.status().get("driver"):
+        return jsonify({"ok": False, "error": "未检测到 NVIDIA 显卡驱动"}), 400
+    job = _start(_cuda_worker, kind="cuda")
     return jsonify({"ok": True, "job": job.id})
 
 

@@ -102,8 +102,95 @@ def build_style(style: dict) -> str:
     return ",".join(parts)
 
 
+H264_ENCODERS = ("h264_nvenc", "h264_qsv", "h264_amf", "libx264")
+_ENCODER_NAMES = None
+_ENCODER_ALIASES = {"nvenc": "h264_nvenc", "qsv": "h264_qsv", "amf": "h264_amf", "x264": "libx264"}
+_ENCODER_OK = {}
+
+
+def h264_encoders() -> list:
+    """Return the H.264 encoders compiled into the bundled ffmpeg."""
+    global _ENCODER_NAMES
+    if _ENCODER_NAMES is None:
+        found = []
+        try:
+            out = _run([paths.ffmpeg_path(), "-hide_banner", "-encoders"], timeout=20)
+            for line in out.splitlines():
+                m = re.match(r"^\s*V\S*\s+(\S+)", line)
+                if m and m.group(1) in H264_ENCODERS:
+                    found.append(m.group(1))
+        except Exception:
+            found = []
+        _ENCODER_NAMES = found or ["libx264"]
+    return list(_ENCODER_NAMES)
+
+
+def encoder_usable(encoder: str) -> bool:
+    """Probe a hardware encoder once with a tiny synthetic frame."""
+    if encoder == "libx264":
+        return "libx264" in h264_encoders()
+    if encoder not in h264_encoders():
+        return False
+    if encoder not in _ENCODER_OK:
+        cmd = [
+            paths.ffmpeg_path(), "-hide_banner", "-v", "error",
+            "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=10:duration=0.2",
+            "-frames:v", "2",
+        ] + _burn_video_args(encoder, {"preset": "veryfast", "crf": 23}) + ["-f", "null", "-"]
+        try:
+            p = subprocess.run(cmd, capture_output=True, timeout=15,
+                               creationflags=0x08000000 if os.name == "nt" else 0)
+            _ENCODER_OK[encoder] = p.returncode == 0
+        except Exception:
+            _ENCODER_OK[encoder] = False
+    return _ENCODER_OK[encoder]
+
+
+def usable_h264_encoders() -> list:
+    return [e for e in H264_ENCODERS if encoder_usable(e)]
+
+
+def encoder_order(requested: str, available=None) -> list:
+    """Resolve auto/hardware/CPU to a fallback order, always ending in libx264."""
+    avail = set(usable_h264_encoders() if available is None else available)
+    req = (requested or "auto").strip().lower()
+    req = _ENCODER_ALIASES.get(req, req)
+    if req == "cpu":
+        req = "libx264"
+    if req == "libx264":
+        return ["libx264"] if "libx264" in avail else []
+    if req in avail:
+        return [e for e in (req, "libx264") if e in avail]
+    order = [e for e in ("h264_nvenc", "h264_qsv", "h264_amf") if e in avail]
+    if "libx264" in avail:
+        order.append("libx264")
+    return order
+
+
+def _burn_video_args(encoder: str, style: dict) -> list:
+    preset = str(style.get("preset") or "veryfast").lower()
+    crf = str(style.get("crf") if style.get("crf") is not None else 20)
+    if encoder == "libx264":
+        return ["-c:v", "libx264", "-preset", preset, "-crf", crf]
+    if encoder == "h264_nvenc":
+        p = {"ultrafast": "p1", "veryfast": "p2", "faster": "p3", "fast": "p3",
+             "medium": "p4", "slow": "p6"}.get(preset, "p4")
+        return ["-c:v", "h264_nvenc", "-preset", p, "-rc", "vbr", "-cq", crf,
+                "-b:v", "0", "-pix_fmt", "yuv420p"]
+    if encoder == "h264_qsv":
+        p = {"ultrafast": "veryfast", "veryfast": "veryfast", "faster": "faster",
+             "fast": "fast", "medium": "medium", "slow": "slow"}.get(preset, "medium")
+        return ["-c:v", "h264_qsv", "-preset", p, "-global_quality", crf, "-pix_fmt", "nv12"]
+    if encoder == "h264_amf":
+        q = {"ultrafast": "speed", "veryfast": "speed", "faster": "balanced",
+             "medium": "balanced", "slow": "quality"}.get(preset, "balanced")
+        return ["-c:v", "h264_amf", "-quality", q, "-rc", "cqp",
+                "-qp_i", crf, "-qp_p", crf, "-qp_b", crf]
+    return ["-c:v", "libx264", "-preset", preset, "-crf", crf]
+
+
 def burn(video: str, srt_path: str, out_path: str, style: dict, duration: float,
-         progress=None, cancel: threading.Event | None = None, soft: bool = False) -> str:
+         progress=None, cancel: threading.Event | None = None, soft: bool = False, log=None) -> str:
     if soft:
         cmd = [
             paths.ffmpeg_path(), "-v", "error", "-y", "-i", video, "-i", srt_path,
@@ -120,43 +207,63 @@ def burn(video: str, srt_path: str, out_path: str, style: dict, duration: float,
     rel = os.path.basename(srt_path)
     style_str = build_style(style).replace("'", "")
     vf = f"subtitles={rel}:force_style='{style_str}'"
-    cmd = [
-        paths.ffmpeg_path(), "-v", "error", "-y", "-i", video,
-        "-vf", vf,
-        "-c:v", "libx264", "-preset", str(style.get("preset") or "veryfast"),
-        "-crf", str(style.get("crf") or 20),
-        "-c:a", "aac", "-b:a", "160k",
-        "-movflags", "+faststart",
-        "-progress", "pipe:1", "-nostats", out_path,
-    ]
-    proc = subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            creationflags=0x08000000 if os.name == "nt" else 0)
-    last = 0.0
-    try:
-        assert proc.stdout is not None
-        for raw in proc.stdout:
-            if cancel is not None and cancel.is_set():
-                proc.kill()
-                raise RuntimeError("cancelled")
-            line = raw.decode("utf-8", "replace").strip()
-            m = re.match(r"out_time_ms=(\d+)", line)
-            if m and duration > 0:
-                cur = int(m.group(1)) / 1_000_000.0
-                if cur - last >= 0.4:
-                    last = cur
-                    if progress:
-                        progress(min(0.999, cur / duration))
-    finally:
+    candidates = encoder_order(style.get("encoder") or "auto")
+    if not candidates:
+        raise RuntimeError("ffmpeg 没有可用的 H.264 编码器")
+    errors = []
+    for idx, encoder in enumerate(candidates):
+        if log:
+            if encoder == "libx264":
+                log("视频编码器：CPU (libx264)")
+            else:
+                log(f"视频编码器：{encoder}（硬件加速）")
+        cmd = [
+            paths.ffmpeg_path(), "-v", "error", "-y", "-i", video,
+            "-vf", vf,
+        ] + _burn_video_args(encoder, style) + [
+            "-c:a", "aac", "-b:a", "160k",
+            "-movflags", "+faststart",
+            "-progress", "pipe:1", "-nostats", out_path,
+        ]
+        proc = subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=0x08000000 if os.name == "nt" else 0)
+        last = 0.0
         try:
-            proc.wait(timeout=5)
-        except Exception:
-            proc.kill()
-    if proc.returncode != 0:
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                if cancel is not None and cancel.is_set():
+                    proc.kill()
+                    raise RuntimeError("cancelled")
+                line = raw.decode("utf-8", "replace").strip()
+                m = re.match(r"out_time_ms=(\d+)", line)
+                if m and duration > 0:
+                    cur = int(m.group(1)) / 1_000_000.0
+                    if cur - last >= 0.4:
+                        last = cur
+                        if progress:
+                            progress(min(0.999, cur / duration))
+        finally:
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+                proc.wait(timeout=5)
+        if proc.returncode == 0:
+            if progress:
+                progress(1.0)
+            return out_path
         err = (proc.stderr.read() or b"").decode("utf-8", "replace") if proc.stderr else ""
-        raise RuntimeError(err[:2000] or "ffmpeg 合成失败")
-    if progress:
-        progress(1.0)
-    return out_path
+        errors.append(f"{encoder}: {err[:800] or 'ffmpeg 合成失败'}")
+        if cancel is not None and cancel.is_set():
+            raise RuntimeError("cancelled")
+        try:
+            if os.path.isfile(out_path):
+                os.remove(out_path)
+        except Exception:
+            pass
+        if idx + 1 < len(candidates) and log:
+            log(f"{encoder} 不可用，改用 {candidates[idx + 1]}")
+    raise RuntimeError("\n".join(errors)[-2000:] or "ffmpeg 合成失败")
 
 
 def concat_clip(video: str, out_path: str, start: float, end: float) -> str:

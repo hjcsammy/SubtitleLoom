@@ -530,7 +530,6 @@ async function saveProject() {
 let lastCheckpointAt = 0;
 
 function checkpointPartial() {
-  if (S.cfg?.ui?.autosave === false) return;
   const now = Date.now();
   if (now - lastCheckpointAt < 4000) return;
   lastCheckpointAt = now;

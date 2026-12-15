@@ -1,4 +1,4 @@
-"""Smoke test for the SubtitleStudio HTTP API.
+"""Smoke test for the SubtitleLoom HTTP API.
 
 Start an engine first, then:
 
@@ -45,7 +45,7 @@ def sse(job_id, on_event, timeout=1800):
 
 def main():
     global BASE, VIDEO
-    ap = argparse.ArgumentParser(description="SubtitleStudio API smoke test")
+    ap = argparse.ArgumentParser(description="SubtitleLoom API smoke test")
     ap.add_argument("which", nargs="?", default="all", choices=["all", "asr", "burn"])
     ap.add_argument("--base", default=BASE, help="engine base url")
     ap.add_argument("--video", default="", help="local media file for probe/asr/burn")

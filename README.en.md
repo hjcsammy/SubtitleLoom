@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/app-icon.png" width="110" alt="SubtitleStudio">
+<img src="docs/app-icon.png" width="110" alt="SubtitleLoom">
 
-<h1>SubtitleStudio</h1>
+<h1>SubtitleLoom</h1>
 
 <p><strong>Turn videos into subtitles locally — edit while you watch, export a finished cut</strong></p>
 
@@ -20,7 +20,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/hjcsammy/SubtitleStudio/releases/latest">
+  <a href="https://github.com/hjcsammy/SubtitleLoom/releases/latest">
     <img src="https://img.shields.io/badge/Download-v1.1.3-2ea44f?style=for-the-badge" alt="Download">
   </a>
   <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT">
@@ -48,17 +48,17 @@ Audio and video handling uses a bundled ffmpeg; nothing needs to be installed sy
 
 ### Just want to use it
 
-1. **[Download the latest release](https://github.com/hjcsammy/SubtitleStudio/releases/latest)** (~278 MB zip)
+1. **[Download the latest release](https://github.com/hjcsammy/SubtitleLoom/releases/latest)** (~278 MB zip)
 2. Extract it anywhere — portable, no installer, no Python needed
-3. Double-click **`SubtitleStudio.exe`**
+3. Double-click **`SubtitleLoom.exe`**
 4. First run: **Models** (top right) → download one (recommended `large-v3-turbo`, 1.6 GB; `medium`, 1.5 GB, if space is tight)
 5. Drag a video into the window (or click **Open video**) → **Start transcription**
 
 The extracted folder looks like this:
 
 ```
-SubtitleStudio\
-  SubtitleStudio.exe    <- double-click this
+SubtitleLoom\
+  SubtitleLoom.exe    <- double-click this
   README.txt            <- notes for end users (Chinese)
   _internal\            <- runtime and dependencies, don't delete
   data\                 <- created on first run: settings, logs, temp files
@@ -89,7 +89,7 @@ serves the API only, and dragging a video onto `dev.cmd` opens it. ffmpeg goes i
 
 ## Upgrading
 
-The release zip only contains `SubtitleStudio.exe`, `_internal\` and `README.txt` — **not** `data\` or `models\`:
+The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` — **not** `data\` or `models\`:
 
 - **Overwrite upgrade (recommended)**: close the app, extract the new zip into the **same folder**, choose
   merge/replace when asked. `data\` (settings, AI key, logs) and `models\` (downloaded models) are untouched.
@@ -182,11 +182,11 @@ Same machine (i7-13700K, int8, 16 threads, 60 s audio, idle):
 ## Building
 
 ```powershell
-.\build.ps1                 # dist\SubtitleStudio (includes the models in models\)
+.\build.ps1                 # dist\SubtitleLoom (includes the models in models\)
 .\build.ps1 -SkipModels     # release build, ~278 MB zipped
 ```
 
-The output is a portable folder: `SubtitleStudio.exe` + `_internal\` (Python runtime, dependencies,
+The output is a portable folder: `SubtitleLoom.exe` + `_internal\` (Python runtime, dependencies,
 `app/static`, `app/locales`) + `README.txt`.
 
 The version lives in one place — [app/info.py](app/info.py) — used by the About panel and `/api/health`.

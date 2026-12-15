@@ -1,5 +1,5 @@
 @echo off
-rem Quick launcher for running SubtitleStudio from source (no packaging).
+rem Quick launcher for running SubtitleLoom from source (no packaging).
 rem Usage:
 rem   dev.cmd                    -> desktop window (separate console for logs)
 rem   dev.cmd --browser          -> open in the default browser
@@ -45,7 +45,7 @@ if /i "%~1"=="--engine" (
 
 rem default: run the source build in its own console, this window returns at once
 rem (logs also go to data\logs\app.log)
-start "SubtitleStudio (source)" "%PY%" run.py %*
+start "SubtitleLoom (source)" "%PY%" run.py %*
 
 :end
 endlocal

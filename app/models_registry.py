@@ -19,7 +19,7 @@ HF_FILE = "https://huggingface.co/{repo}/resolve/main/{path}"
 HF_MIRROR = "https://hf-mirror.com"
 HF_MIRROR_API = HF_MIRROR + "/api/models/{repo}/tree/main"
 HF_MIRROR_FILE = HF_MIRROR + "/{repo}/resolve/main/{path}"
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SubtitleStudio/1.0"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SubtitleLoom/1.0"
 
 _session = requests.Session()
 _session.mount("https://", HTTPAdapter(pool_connections=8, pool_maxsize=32))

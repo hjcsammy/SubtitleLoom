@@ -1,4 +1,4 @@
-# Build script: produce a portable dist\SubtitleStudio folder
+# Build script: produce a portable dist\SubtitleLoom folder
 param(
     [string]$OutDir = "dist",
     [switch]$SkipModels
@@ -30,10 +30,10 @@ Write-Host "generating icon..."
 
 Write-Host "pyinstaller..."
 $ErrorActionPreference = "Continue"
-& (Join-Path $root ".venv\Scripts\pyinstaller.exe") subtitle_studio.spec --noconfirm --distpath $OutDir --workpath build 2>&1 | Out-Host
+& (Join-Path $root ".venv\Scripts\pyinstaller.exe") subtitle_loom.spec --noconfirm --distpath $OutDir --workpath build 2>&1 | Out-Host
 $ErrorActionPreference = "Stop"
 
-$appDir = Join-Path $OutDir "SubtitleStudio"
+$appDir = Join-Path $OutDir "SubtitleLoom"
 $dataDir = Join-Path $appDir "data"
 if (Test-Path $dataDir) { Remove-Item -Recurse -Force $dataDir }
 

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/app-icon.png" width="110" alt="SubtitleStudio">
+<img src="docs/app-icon.png" width="110" alt="SubtitleLoom">
 
-<h1>字幕工坊 · SubtitleStudio</h1>
+<h1>字幕工坊 · SubtitleLoom</h1>
 
 <p><strong>本地把视频变成字幕：边看边改，导出成片</strong></p>
 
@@ -20,7 +20,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/hjcsammy/SubtitleStudio/releases/latest">
+  <a href="https://github.com/hjcsammy/SubtitleLoom/releases/latest">
     <img src="https://img.shields.io/badge/Download-v1.1.3-2ea44f?style=for-the-badge" alt="Download">
   </a>
   <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT">
@@ -47,17 +47,17 @@
 
 ### 只想用
 
-1. **[下载最新版本](https://github.com/hjcsammy/SubtitleStudio/releases/latest)**（约 278 MB 的 zip）
+1. **[下载最新版本](https://github.com/hjcsammy/SubtitleLoom/releases/latest)**（约 278 MB 的 zip）
 2. 解压到任意目录（便携版，无需安装，也不必装 Python）
-3. 双击 **`SubtitleStudio.exe`**
+3. 双击 **`SubtitleLoom.exe`**
 4. 首次运行：右上角「模型」→ 下载一个识别模型（推荐 `large-v3-turbo`，1.6GB；硬盘紧张选 `medium`，1.5GB）
 5. 把视频拖进窗口（或点「打开视频」）→ 「开始识别」
 
 解压后的目录长这样：
 
 ```
-SubtitleStudio\
-  SubtitleStudio.exe    <- 双击这个
+SubtitleLoom\
+  SubtitleLoom.exe    <- 双击这个
   README.txt            <- 给最终用户的说明
   _internal\            <- 运行时和依赖，别删
   data\                 <- 首次运行自动生成：设置、日志、临时文件
@@ -87,7 +87,7 @@ python -m venv .venv
 
 ## 升级
 
-新版本的 zip 里只有 `SubtitleStudio.exe`、`_internal\` 和 `README.txt`，**不含** `data\` 与 `models\`：
+新版本的 zip 里只有 `SubtitleLoom.exe`、`_internal\` 和 `README.txt`，**不含** `data\` 与 `models\`：
 
 - **覆盖升级（推荐）**：先关闭程序，把新 zip 解压到**原来的目录**，提示覆盖/合并时选「是」。
   `data\`（设置、AI Key、日志）和 `models\`（已下载的模型）原样保留，不用重新下载、不用重新配。
@@ -206,15 +206,15 @@ Pascal 架构（如 GTX 1060）不支持高效 fp16，会回退到 CPU。也就�
 ## 打包
 
 ```powershell
-.\build.ps1                 # 生成 dist\SubtitleStudio（会带上 models\ 里的模型）
+.\build.ps1                 # 生成 dist\SubtitleLoom（会带上 models\ 里的模型）
 .\build.ps1 -SkipModels     # 不带模型，发布用这个（约 278 MB 压缩包）
 ```
 
 产物是便携目录，整体压缩后即可分发：
 
 ```
-dist\SubtitleStudio\
-  SubtitleStudio.exe
+dist\SubtitleLoom\
+  SubtitleLoom.exe
   _internal\        <- Python 运行时 + 依赖 + app/static、app/locales
   README.txt
   models\           <- 用 -SkipModels 时不带

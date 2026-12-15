@@ -1,15 +1,15 @@
-字幕工坊 SubtitleStudio  v1.1
+字幕工坊 SubtitleLoom  v1.1
 ================================
 
 一句话：把视频丢进来 → 自动识别出字幕 → 在软件里逐句校对 → 导出 SRT/Word 或直接烧录成新视频。
 
-双击 SubtitleStudio.exe 即可启动（自带浏览器窗口，不需要联网）。
+双击 SubtitleLoom.exe 即可启动（自带浏览器窗口，不需要联网）。
 
 界面支持中文 / English；外观默认跟随系统深色或浅色，也可以在「设置 → 通用」里锁定。
 
 目录说明
 --------
-SubtitleStudio.exe     主程序
+SubtitleLoom.exe     主程序
 models\                识别模型（已内置 medium，可再下载 large-v3 等）
 vendor\ffmpeg.exe      音视频处理（抽音轨 / 烧字幕 / 截帧）
 data\                  设置、日志、临时文件（可整体删除，不影响程序）
@@ -62,7 +62,7 @@ Key 只保存在本机 data\settings.json，不上传到任何地方。
 
 升级
 ----
-· 新版本的 zip 里只有 SubtitleStudio.exe、_internal\ 和 README.txt，不含 data\ 和 models\。
+· 新版本的 zip 里只有 SubtitleLoom.exe、_internal\ 和 README.txt，不含 data\ 和 models\。
 · 覆盖升级：关闭程序 → 把新 zip 解压到原来的目录 → 覆盖/合并即可；
   你的设置（含 AI Key）和已下载的模型都原样保留，不用重新下载、不用重新配。
 · 换到新目录：把旧的 data\ 和 models\ 整个复制过去。

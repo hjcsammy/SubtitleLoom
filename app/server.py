@@ -1,4 +1,4 @@
-"""Local HTTP API for the SubtitleStudio UI."""
+"""Local HTTP API for the SubtitleLoom UI."""
 import hashlib
 import json
 import os

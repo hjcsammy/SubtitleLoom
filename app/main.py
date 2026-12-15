@@ -48,11 +48,11 @@ def _warn_window_failed() -> None:
         "如果程序是从下载的 zip 里解压出来的，请：\n"
         "  1. 关闭本程序\n"
         "  2. 对解压目录右键 → 属性 → 勾选「解除锁定」→ 确定\n"
-        "  3. 重新运行 SubtitleStudio.exe\n\n"
+        "  3. 重新运行 SubtitleLoom.exe\n\n"
         "详细错误见 data\\logs\\app.log"
     )
     try:
-        ctypes.windll.user32.MessageBoxW(None, msg, "字幕工坊 SubtitleStudio", 0x30)
+        ctypes.windll.user32.MessageBoxW(None, msg, "字幕工坊 SubtitleLoom", 0x30)
     except Exception:
         pass
 
@@ -102,14 +102,14 @@ def run_engine(port: int, parent_pid: int = 0):
     if parent_pid:
         threading.Thread(target=_watch_parent, args=(parent_pid,), daemon=True).start()
 
-    logging.getLogger("subtitle-studio").info("engine listening on %s", port)
+    logging.getLogger("subtitle-loom").info("engine listening on %s", port)
     try:
         from waitress import serve
 
         serve(app, host="127.0.0.1", port=port, threads=24, channel_timeout=3600,
               cleanup_interval=60, connection_limit=200, asyncore_use_poll=True)
     except Exception:
-        logging.getLogger("subtitle-studio").exception("waitress failed, using flask dev server")
+        logging.getLogger("subtitle-loom").exception("waitress failed, using flask dev server")
         app.run(host="127.0.0.1", port=port, threaded=True, use_reloader=False, debug=False)
 
 
@@ -134,7 +134,7 @@ def spawn_engine(port: int) -> subprocess.Popen | None:
             stdin=subprocess.DEVNULL,
         )
     except Exception:
-        logging.getLogger("subtitle-studio").exception("engine spawn failed")
+        logging.getLogger("subtitle-loom").exception("engine spawn failed")
         return None
     for _ in range(200):
         if proc.poll() is not None:
@@ -257,7 +257,7 @@ def bind_drop(window, log) -> None:
 
 def run(port: int | None = None, use_window: bool = True, initial: str = ""):
     _setup_logging()
-    log = logging.getLogger("subtitle-studio")
+    log = logging.getLogger("subtitle-loom")
     t_start = time.time()
 
     env_port = int(os.environ.get("SSUB_PORT") or 0)
@@ -299,7 +299,7 @@ def run(port: int | None = None, use_window: bool = True, initial: str = ""):
                 bridge = Bridge()
                 icon = os.path.join(paths.resource_dir(), "app.ico")
                 win = webview.create_window(
-                    "字幕工坊 SubtitleStudio",
+                    "字幕工坊 SubtitleLoom",
                     url,
                     js_api=bridge,
                     width=1280,
@@ -363,6 +363,8 @@ def _acquire_single_instance() -> bool:
     try:
         import ctypes
 
+        # Keep the pre-rename mutex name so an old SubtitleStudio.exe and this build
+        # cannot run at the same time during an overwrite upgrade.
         _MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\SubtitleStudio_1_0_instance")
         if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
             ctypes.windll.user32.MessageBoxW(None, "字幕工坊已经在运行，请查看任务栏里的窗口。", "字幕工坊", 0x40)
@@ -373,7 +375,7 @@ def _acquire_single_instance() -> bool:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="SubtitleStudio")
+    ap = argparse.ArgumentParser(description="SubtitleLoom")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--browser", action="store_true", help="用默认浏览器打开")
     ap.add_argument("--engine", action="store_true", help="只启动本地服务（内部使用）")
@@ -384,7 +386,7 @@ def main():
     cleared = _unblock_bundled_files()
     if cleared:
         _setup_logging()
-        logging.getLogger("subtitle-studio").info(
+        logging.getLogger("subtitle-loom").info(
             "cleared download mark on %s bundled files (needed for .NET to load)", cleared
         )
 

@@ -1,9 +1,9 @@
 """Project metadata — the single place to edit when publishing a release."""
 
 APP_NAME = "字幕工坊"
-APP_NAME_EN = "SubtitleStudio"
+APP_NAME_EN = "SubtitleLoom"
 VERSION = "1.1.3"
-GITHUB = "https://github.com/hjcsammy/SubtitleStudio"
+GITHUB = "https://github.com/hjcsammy/SubtitleLoom"
 LICENSE = "MIT"
 
 

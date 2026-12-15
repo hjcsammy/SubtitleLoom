@@ -1,4 +1,4 @@
-/* SubtitleStudio front-end */
+/* SubtitleLoom front-end */
 'use strict';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1144,7 +1144,7 @@ function fillSettings() {
 function renderAbout() {
   const a = S.app || {};
   const name = a.name || t('app.name');
-  const nameEn = a.name_en || 'SubtitleStudio';
+  const nameEn = a.name_en || 'SubtitleLoom';
   const repo = a.github || '';
   $('#aboutText').innerHTML = `
     <div class="row" style="align-items:baseline;gap:8px">

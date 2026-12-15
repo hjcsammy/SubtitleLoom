@@ -1,7 +1,7 @@
 {
   "@name": "English",
   "@short": "EN",
-  "app.name": "SubtitleStudio",
+  "app.name": "SubtitleLoom",
   "app.nameEn": "字幕工坊",
   "top.openVideo": "Open video",
   "top.importSub": "Import subtitles",

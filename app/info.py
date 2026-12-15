@@ -2,7 +2,7 @@
 
 APP_NAME = "SubtitleLoom"
 APP_NAME_EN = "SubtitleLoom"
-VERSION = "1.1.3"
+VERSION = "1.2.0"
 GITHUB = "https://github.com/hjcsammy/SubtitleLoom"
 LICENSE = "MIT"
 

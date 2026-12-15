@@ -1,4 +1,4 @@
-SubtitleLoom  v1.1
+SubtitleLoom  v1.2.0
 ================================
 
 一句话：把视频丢进来 → 自动识别出字幕 → 在软件里逐句校对 → 导出 SRT/Word 或直接烧录成新视频。
@@ -63,8 +63,10 @@ Key 只保存在本机 data\settings.json，不上传到任何地方。
 升级
 ----
 · 新版本的 zip 里只有 SubtitleLoom.exe、_internal\ 和 README.txt，不含 data\ 和 models\。
-· 覆盖升级：关闭程序 → 把新 zip 解压到原来的目录 → 覆盖/合并即可；
+· 从 1.1.x 升级：旧目录叫 SubtitleStudio\。关闭程序 → 把旧目录改名为 SubtitleLoom\ →
+  把新 zip 解压到它的上一级目录并覆盖/合并 → 删掉里面旧的 SubtitleStudio.exe。
   你的设置（含 AI Key）和已下载的模型都原样保留，不用重新下载、不用重新配。
+· 覆盖升级（1.2.0 起）：关闭程序 → 把新 zip 解压到 SubtitleLoom\ 的上一级目录 → 覆盖/合并即可。
 · 换到新目录：把旧的 data\ 和 models\ 整个复制过去。
 · 备份只需要 data\settings.json；里面有 AI Key，别发给别人。
 

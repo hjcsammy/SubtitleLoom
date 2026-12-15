@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://github.com/hjcsammy/SubtitleLoom/releases/latest">
-    <img src="https://img.shields.io/badge/Download-v1.1.3-2ea44f?style=for-the-badge" alt="Download">
+    <img src="https://img.shields.io/badge/Download-v1.2.0-2ea44f?style=for-the-badge" alt="Download">
   </a>
   <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=for-the-badge" alt="Windows">
@@ -91,8 +91,12 @@ serves the API only, and dragging a video onto `dev.cmd` opens it. ffmpeg goes i
 
 The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` — **not** `data\` or `models\`:
 
-- **Overwrite upgrade (recommended)**: close the app, extract the new zip into the **same folder**, choose
-  merge/replace when asked. `data\` (settings, AI key, logs) and `models\` (downloaded models) are untouched.
+- **Upgrading from 1.1.x**: the old folder is called `SubtitleStudio\`. Close the app, rename that folder to
+  `SubtitleLoom\`, then extract the new zip into its **parent** directory and choose merge/replace when asked;
+  finally delete the old `SubtitleStudio.exe` inside. `data\` (settings, AI key, logs) and `models\`
+  (downloaded models) are preserved.
+- **Overwrite upgrade (1.2.0 and later)**: close the app, extract the new zip into the parent directory of
+  `SubtitleLoom\`, and choose merge/replace when asked.
 - **New folder**: copy `data\` and `models\` from the old folder.
 - Models are large: each subfolder under `models\` is one model — delete the ones you no longer need.
 - For backups, `data\settings.json` is all you need — but it holds your own AI key, so don't share it.

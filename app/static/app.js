@@ -1144,11 +1144,10 @@ function fillSettings() {
 function renderAbout() {
   const a = S.app || {};
   const name = a.name || t('app.name');
-  const nameEn = a.name_en || 'SubtitleLoom';
   const repo = a.github || '';
   $('#aboutText').innerHTML = `
     <div class="row" style="align-items:baseline;gap:8px">
-      <b style="font-size:14px">${name} · ${nameEn}</b>
+      <b style="font-size:14px">${name}</b>
       <span class="tag ok">v${a.version || ''}</span>
     </div>
     <div class="hint" style="margin-top:6px">${t('about.offline')}</div>

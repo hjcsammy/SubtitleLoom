@@ -42,7 +42,7 @@ const I18n = (() => {
     language = (payload && payload.language) || 'zh-Hans';
     languages = (payload && payload.languages) || [];
     document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
-    document.title = `${t('app.name')} · ${t('app.nameEn')}`;
+    document.title = t('app.name');
     refreshDom(document);
   }
 

@@ -1,8 +1,7 @@
 {
   "@name": "简体中文",
   "@short": "中文",
-  "app.name": "字幕工坊",
-  "app.nameEn": "SubtitleLoom",
+  "app.name": "SubtitleLoom",
   "top.openVideo": "打开视频",
   "top.importSub": "导入字幕",
   "top.importSubTip": "导入已有的 SRT/VTT 字幕",

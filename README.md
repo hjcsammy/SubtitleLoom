@@ -2,7 +2,7 @@
 
 <img src="docs/app-icon.png" width="110" alt="SubtitleLoom">
 
-<h1>字幕工坊 · SubtitleLoom</h1>
+<h1>SubtitleLoom</h1>
 
 <p><strong>本地把视频变成字幕：边看边改，导出成片</strong></p>
 

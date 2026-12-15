@@ -2,7 +2,6 @@
   "@name": "English",
   "@short": "EN",
   "app.name": "SubtitleLoom",
-  "app.nameEn": "字幕工坊",
   "top.openVideo": "Open video",
   "top.importSub": "Import subtitles",
   "top.importSubTip": "Import an existing SRT/VTT subtitle",

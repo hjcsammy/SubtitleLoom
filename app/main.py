@@ -52,7 +52,7 @@ def _warn_window_failed() -> None:
         "详细错误见 data\\logs\\app.log"
     )
     try:
-        ctypes.windll.user32.MessageBoxW(None, msg, "字幕工坊 SubtitleLoom", 0x30)
+        ctypes.windll.user32.MessageBoxW(None, msg, "SubtitleLoom", 0x30)
     except Exception:
         pass
 
@@ -299,7 +299,7 @@ def run(port: int | None = None, use_window: bool = True, initial: str = ""):
                 bridge = Bridge()
                 icon = os.path.join(paths.resource_dir(), "app.ico")
                 win = webview.create_window(
-                    "字幕工坊 SubtitleLoom",
+                    "SubtitleLoom",
                     url,
                     js_api=bridge,
                     width=1280,
@@ -367,7 +367,7 @@ def _acquire_single_instance() -> bool:
         # cannot run at the same time during an overwrite upgrade.
         _MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\SubtitleStudio_1_0_instance")
         if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-            ctypes.windll.user32.MessageBoxW(None, "字幕工坊已经在运行，请查看任务栏里的窗口。", "字幕工坊", 0x40)
+            ctypes.windll.user32.MessageBoxW(None, "SubtitleLoom 已经在运行，请查看任务栏里的窗口。", "SubtitleLoom", 0x40)
             return False
         return True
     except Exception:

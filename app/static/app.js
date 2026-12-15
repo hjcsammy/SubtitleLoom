@@ -115,12 +115,55 @@ async function api(path, body) {
 
 function toast(msg, kind = '') {
   const el = document.createElement('div');
-  el.className = 'toast ' + kind;
+  el.className = 'toast' + (kind ? ' ' + kind : '');
   el.textContent = msg;
   $('#toasts').appendChild(el);
-  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, kind === 'err' ? 6000 : 3200);
-  setTimeout(() => el.remove(), kind === 'err' ? 6600 : 3800);
+  const ttl = kind === 'err' ? 6000 : 3200;
+  setTimeout(() => el.classList.add('leaving'), ttl);
+  setTimeout(() => el.remove(), ttl + 260);
 }
+
+/* ------------------------------------------------------------- animations */
+
+const MODAL_CLOSE_MS = 180;
+
+function openModal(mask) {
+  if (!mask) return;
+  if (mask._closeTimer) { clearTimeout(mask._closeTimer); mask._closeTimer = null; }
+  mask.classList.remove('closing');
+  mask.classList.add('show');
+}
+
+function closeModal(mask, afterClose) {
+  if (!mask || !mask.classList.contains('show')) { if (afterClose) afterClose(); return; }
+  if (mask.classList.contains('closing')) return;
+  mask.classList.add('closing');
+  mask._closeTimer = setTimeout(() => {
+    mask._closeTimer = null;
+    mask.classList.remove('show', 'closing');
+    if (afterClose) afterClose();
+  }, MODAL_CLOSE_MS);
+}
+
+// Pointer ripple for every button (delegated, so dynamically created buttons work too).
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target;
+  const btn = target && target.closest ? target.closest('button') : null;
+  if (!btn || btn.disabled) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const rect = btn.getBoundingClientRect();
+  const size = Math.max(rect.width, rect.height) * 1.8;
+  if (!size) return;
+  const ripple = document.createElement('span');
+  ripple.className = 'ripple';
+  ripple.setAttribute('aria-hidden', 'true');
+  ripple.style.width = ripple.style.height = size + 'px';
+  ripple.style.left = (e.clientX - rect.left - size / 2) + 'px';
+  ripple.style.top = (e.clientY - rect.top - size / 2) + 'px';
+  btn.appendChild(ripple);
+  ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
+  setTimeout(() => ripple.remove(), 800);
+});
 
 function setStatus(msg) { $('#sbMsg').textContent = msg; }
 
@@ -222,6 +265,7 @@ function renderCues() {
 function cueRow(c, i) {
   const row = document.createElement('div');
   row.className = 'cue' + (isLow(c) ? ' lowconf' : '');
+  row.classList.toggle('sel', S.sel.has(i));
   row.dataset.i = i;
 
   const cb = document.createElement('input');
@@ -391,8 +435,8 @@ function bindPlayer() {
     $('#seek').max = '1000';
     updateCaption();
   });
-  video.addEventListener('play', () => { $('#btnPlay').textContent = '⏸'; });
-  video.addEventListener('pause', () => { $('#btnPlay').textContent = '▶'; });
+  video.addEventListener('play', () => { $('#btnPlay').classList.add('playing'); });
+  video.addEventListener('pause', () => { $('#btnPlay').classList.remove('playing'); });
   $('#btnPlay').addEventListener('click', () => { video.paused ? video.play() : video.pause(); });
   $('#seek').addEventListener('input', e => {
     if (video.duration) video.currentTime = (Number(e.target.value) / 1000) * video.duration;
@@ -400,7 +444,7 @@ function bindPlayer() {
   $('#selSpeed').addEventListener('change', e => { video.playbackRate = Number(e.target.value); });
   $('#btnLoop').addEventListener('click', e => {
     S.loop = !S.loop;
-    e.target.classList.toggle('on', S.loop);
+    e.currentTarget.classList.toggle('on', S.loop);
     toast(S.loop ? t('toast.loopOn') : t('toast.loopOff'));
   });
   $('#btnPrev').addEventListener('click', () => stepCue(-1));
@@ -658,7 +702,7 @@ function openJobModal(title) {
   $('#jobCancel').style.display = '';
   $('#jobCancel').disabled = false;
   $('#jobClose').disabled = true;
-  $('#mJob').classList.add('show');
+  openModal($('#mJob'));
 }
 
 function jobLog(line) {
@@ -726,7 +770,7 @@ async function doTranscribe() {
   if (!S.path) { toast(t('toast.needVideo'), 'err'); return; }
   const model = $('#selModel').value;
   const installedList = S.models.filter(m => m.installed);
-  if (!installedList.length) { toast(t('toast.noModelInstalled'), 'err'); renderModels(); $('#mModels').classList.add('show'); return; }
+  if (!installedList.length) { toast(t('toast.noModelInstalled'), 'err'); renderModels(); openModal($('#mModels')); return; }
   if (!model) { toast(t('toast.needModel'), 'err'); return; }
   const installed = (S.models.find(m => m.id === model) || {}).installed;
   if (!installed) { toast(t('toast.modelNotDownloaded'), 'err'); return; }
@@ -832,7 +876,7 @@ function openExport() {
   $('#exTime').checked = false;
   $('#exCompose').checked = false;
   updateExportPreview();
-  $('#mExport').classList.add('show');
+  openModal($('#mExport'));
 }
 
 function updateExportPreview() {
@@ -869,7 +913,7 @@ async function doExport(openAfter) {
   const r = await api('/api/export', { cues: S.cues, format: fmt, path: out, options: opts });
   if (!r.ok) { toast(t('toast.exportFailed', null, { msg: r.error }), 'err'); return; }
   toast(t('toast.exported', null, { path: r.path }), 'ok');
-  $('#mExport').classList.remove('show');
+  closeModal($('#mExport'));
   if (openAfter) await api('/api/reveal', { path: r.path });
 }
 
@@ -893,7 +937,7 @@ function openBurn() {
   $('#bnMargin').value = st.margin_v ?? 36;
   $('#bnBilingual').checked = false;
   $('#bnSoft').checked = !!st.soft;
-  $('#mBurn').classList.add('show');
+  openModal($('#mBurn'));
 }
 
 async function doBurn() {
@@ -907,7 +951,7 @@ async function doBurn() {
     margin_v: Number($('#bnMargin').value),
     soft: $('#bnSoft').checked,
   };
-  $('#mBurn').classList.remove('show');
+  closeModal($('#mBurn'));
   try {
     const data = await startJob('/api/jobs/burn', {
       path: S.path, out, cues: S.cues, style, bilingual: $('#bnBilingual').checked,
@@ -928,7 +972,7 @@ function openAI() {
     ? t('ai.current', null, { base: cfg.base_url, model: cfg.model })
     : t('ai.status');
   $('#aiTargetRow').style.display = $('#aiMode').value === 'translate' ? '' : 'none';
-  $('#mAI').classList.add('show');
+  openModal($('#mAI'));
 }
 
 function aiConfigured() {
@@ -1016,7 +1060,7 @@ function openSettingsTab(tab) {
   fillSettings();
   $$('#setTabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $$('.tab-pane').forEach(p => { p.style.display = p.dataset.pane === tab ? '' : 'none'; });
-  $('#mSettings').classList.add('show');
+  openModal($('#mSettings'));
 }
 
 /** Run polish/translate over an explicit list of cue indexes and write the result back. */
@@ -1060,7 +1104,7 @@ async function doAI() {
   } else {
     idxs = S.cues.map((c, i) => i);
   }
-  $('#mAI').classList.remove('show');
+  closeModal($('#mAI'));
   try {
     const n = await runAI(idxs, { mode, write, target: $('#aiTarget').value });
     toast(t('toast.aiUpdated', null, { n }), 'ok');
@@ -1204,7 +1248,7 @@ async function saveSettings() {
   Theme.set($('#cfgTheme').value);
   if ($('#cfgLangUI').value !== I18n.language) await switchLanguage($('#cfgLangUI').value);
   applyPreviewStyle();
-  $('#mSettings').classList.remove('show');
+  closeModal($('#mSettings'));
   toast(t('toast.settingsSaved'), 'ok');
 }
 
@@ -1269,8 +1313,8 @@ function askConfirm(title, message) {
       <div class="foot"><button data-no>${t('common.cancel')}</button><button class="primary" data-yes>${t('common.ok')}</button></div></div>`;
     mask.querySelector('h3').textContent = title;
     mask.querySelector('.hint').textContent = message;
-    mask.querySelector('[data-no]').onclick = () => { mask.remove(); resolve(false); };
-    mask.querySelector('[data-yes]').onclick = () => { mask.remove(); resolve(true); };
+    mask.querySelector('[data-no]').onclick = () => closeModal(mask, () => { mask.remove(); resolve(false); });
+    mask.querySelector('[data-yes]').onclick = () => closeModal(mask, () => { mask.remove(); resolve(true); });
     document.body.appendChild(mask);
   });
 }
@@ -1287,7 +1331,7 @@ function askText(title, label, value = '') {
     const inp = mask.querySelector('input');
     inp.value = value;
     setTimeout(() => { inp.focus(); inp.select(); }, 30);
-    const done = (v) => { mask.remove(); resolve(v); };
+    const done = (v) => closeModal(mask, () => { mask.remove(); resolve(v); });
     mask.querySelector('[data-no]').onclick = () => done(null);
     mask.querySelector('[data-yes]').onclick = () => done(inp.value);
     inp.addEventListener('keydown', e => {
@@ -1404,7 +1448,7 @@ function bindUI() {
   });
 
   $('#btnExport').addEventListener('click', openExport);
-  $('#exCancel').addEventListener('click', () => $('#mExport').classList.remove('show'));
+  $('#exCancel').addEventListener('click', () => closeModal($('#mExport')));
   $('#exGo').addEventListener('click', () => doExport(false));
   $('#exGoOpen').addEventListener('click', () => doExport(true));
   $('#exFormat').addEventListener('change', updateExportPreview);
@@ -1417,7 +1461,7 @@ function bindUI() {
   });
 
   $('#btnBurn').addEventListener('click', openBurn);
-  $('#bnCancel').addEventListener('click', () => $('#mBurn').classList.remove('show'));
+  $('#bnCancel').addEventListener('click', () => closeModal($('#mBurn')));
   $('#bnGo').addEventListener('click', doBurn);
   $('#bnPick').addEventListener('click', async () => {
     const p = await pickSave('mp4', baseName() + '_' + t('burn.outSuffix'));
@@ -1425,14 +1469,14 @@ function bindUI() {
   });
 
   $('#btnAI').addEventListener('click', openAI);
-  $('#aiCancel').addEventListener('click', () => $('#mAI').classList.remove('show'));
+  $('#aiCancel').addEventListener('click', () => closeModal($('#mAI')));
   $('#aiGo').addEventListener('click', doAI);
   $('#aiMode').addEventListener('change', () => {
     $('#aiTargetRow').style.display = $('#aiMode').value === 'translate' ? '' : 'none';
   });
 
-  $('#btnSettings').addEventListener('click', () => { fillSettings(); $('#mSettings').classList.add('show'); });
-  $('#setCancel').addEventListener('click', () => $('#mSettings').classList.remove('show'));
+  $('#btnSettings').addEventListener('click', () => { fillSettings(); openModal($('#mSettings')); });
+  $('#setCancel').addEventListener('click', () => closeModal($('#mSettings')));
   $('#setSave').addEventListener('click', saveSettings);
   $$('#setTabs button').forEach(b => b.addEventListener('click', () => {
     $$('#setTabs button').forEach(x => x.classList.remove('on'));
@@ -1456,11 +1500,11 @@ function bindUI() {
   $('#aiKey').addEventListener('input', aiKeySummary);
   $('#aiBase').addEventListener('input', aiKeySummary);
 
-  $('#btnModels').addEventListener('click', () => { renderModels(); $('#mModels').classList.add('show'); });
-  $('#modelsClose').addEventListener('click', () => $('#mModels').classList.remove('show'));
+  $('#btnModels').addEventListener('click', () => { renderModels(); openModal($('#mModels')); });
+  $('#modelsClose').addEventListener('click', () => closeModal($('#mModels')));
 
   $('#jobCancel').addEventListener('click', cancelJob);
-  $('#jobClose').addEventListener('click', () => $('#mJob').classList.remove('show'));
+  $('#jobClose').addEventListener('click', () => closeModal($('#mJob')));
 
   document.addEventListener('keydown', e => {
     if (e.target.matches('input, textarea, [contenteditable="true"]')) return;
@@ -1493,11 +1537,11 @@ function bindUI() {
   // main.py 的 drop 回调通过它把路径送进来
   window.ssOpenPath = (p) => { if (p) openVideo(p); };
 
-  $('#mExport').addEventListener('click', e => { if (e.target.id === 'mExport') $('#mExport').classList.remove('show'); });
-  $('#mBurn').addEventListener('click', e => { if (e.target.id === 'mBurn') $('#mBurn').classList.remove('show'); });
-  $('#mAI').addEventListener('click', e => { if (e.target.id === 'mAI') $('#mAI').classList.remove('show'); });
-  $('#mSettings').addEventListener('click', e => { if (e.target.id === 'mSettings') $('#mSettings').classList.remove('show'); });
-  $('#mModels').addEventListener('click', e => { if (e.target.id === 'mModels') $('#mModels').classList.remove('show'); });
+  $('#mExport').addEventListener('click', e => { if (e.target.id === 'mExport') closeModal($('#mExport')); });
+  $('#mBurn').addEventListener('click', e => { if (e.target.id === 'mBurn') closeModal($('#mBurn')); });
+  $('#mAI').addEventListener('click', e => { if (e.target.id === 'mAI') closeModal($('#mAI')); });
+  $('#mSettings').addEventListener('click', e => { if (e.target.id === 'mSettings') closeModal($('#mSettings')); });
+  $('#mModels').addEventListener('click', e => { if (e.target.id === 'mModels') closeModal($('#mModels')); });
 }
 
 /* -------------------------------------------------------------------- boot */

@@ -27,7 +27,12 @@ const I18n = (() => {
     scope.querySelectorAll('[data-i18n]').forEach(el => {
       const value = t(el.dataset.i18n);
       if (el.dataset.i18nAttr) el.setAttribute(el.dataset.i18nAttr, value);
-      else el.textContent = value;
+      else {
+        // Buttons may carry an icon next to the translatable label; keep the icon.
+        const label = el.querySelector('[data-i18n-text]');
+        if (label) label.textContent = value;
+        else el.textContent = value;
+      }
     });
     scope.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
       el.placeholder = t(el.dataset.i18nPlaceholder);

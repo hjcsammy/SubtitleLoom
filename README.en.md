@@ -152,7 +152,8 @@ The key stays in `data\settings.json` on your machine.
 ### Interface
 
 Chinese and English (strings are served by the backend — adding a language is one JSON file);
-dark / light / **follow-system** themes applied before first paint; desktop window or browser mode.
+dark / light / **follow-system** themes applied before first paint; a card-based UI with hover/press feedback,
+button ripples, and animated dialogs, toasts and tabs (respects reduced-motion); desktop window or browser mode.
 
 ## Performance
 

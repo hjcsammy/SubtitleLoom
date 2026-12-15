@@ -22,8 +22,21 @@
 
 <header>
   <div class="brand"><span class="dot"></span><span data-i18n="app.name">SubtitleLoom</span></div>
-  <button id="btnOpen" data-i18n="top.openVideo">打开视频</button>
-  <button id="btnImportSub" data-i18n="top.importSub" data-i18n-title="top.importSubTip" title="导入已有的 SRT/VTT 字幕">导入字幕</button>
+  <button id="btnOpen" data-i18n="top.openVideo">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.2l1.8 2h8a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>
+      <path d="M10 11.5l4 2.5-4 2.5z"/>
+    </svg>
+    <span data-i18n-text>打开视频</span>
+  </button>
+  <button id="btnImportSub" data-i18n="top.importSub" data-i18n-title="top.importSubTip" title="导入已有的 SRT/VTT 字幕">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 15V4"/>
+      <path d="m8.5 7.5 3.5-3.5 3.5 3.5"/>
+      <path d="M4 15.5v2A2 2 0 0 0 6 19.5h12a2 2 0 0 0 2-2v-2"/>
+    </svg>
+    <span data-i18n-text>导入字幕</span>
+  </button>
   <div id="videoPath" data-i18n="top.noFile" data-i18n-title="top.noFileTip" title="拖入视频文件，或点击「打开视频」">未选择文件</div>
   <div class="spacer"></div>
   <label><span data-i18n="top.model">模型</span><select id="selModel" data-i18n-title="top.modelTip" title="识别模型"></select></label>
@@ -35,16 +48,45 @@
     <option value="ko" data-i18n="lang.ko">韩语</option>
     <option value="yue" data-i18n="lang.yue">粤语</option>
   </select></label>
-  <button id="btnASR" class="primary" data-i18n="top.start">开始识别</button>
-  <button id="btnModels" data-i18n="top.models">模型</button>
-  <button id="btnAI" data-i18n="top.ai">AI 助手</button>
-  <button id="btnSettings" data-i18n="top.settings">设置</button>
+  <button id="btnASR" class="primary" data-i18n="top.start">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 10v4"/><path d="M8 7v10"/><path d="M12 4v16"/><path d="M16 8v8"/><path d="M20 10v4"/>
+    </svg>
+    <span data-i18n-text>开始识别</span>
+  </button>
+  <button id="btnModels" data-i18n="top.models">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8"/><path d="M12 12.5v8"/>
+    </svg>
+    <span data-i18n-text>模型</span>
+  </button>
+  <button id="btnAI" data-i18n="top.ai">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m12 3.5 1.6 4.9 4.9 1.6-4.9 1.6L12 16.5l-1.6-4.9L5.5 10l4.9-1.6z"/>
+      <path d="m18 15 .9 2.1 2.1.9-2.1.9L18 21l-.9-2.1-2.1-.9 2.1-.9z"/>
+    </svg>
+    <span data-i18n-text>AI 助手</span>
+  </button>
+  <button id="btnSettings" data-i18n="top.settings">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 8h8"/><path d="M16 8h4"/><circle cx="14" cy="8" r="2"/>
+      <path d="M4 16h4"/><path d="M12 16h8"/><circle cx="10" cy="16" r="2"/>
+    </svg>
+    <span data-i18n-text>设置</span>
+  </button>
 </header>
 
 <main>
   <section class="left">
     <div class="player" id="player">
       <div class="empty" id="playerEmpty">
+        <div class="empty-art" aria-hidden="true">
+          <span class="empty-card">
+            <span class="empty-play"></span>
+            <span class="empty-bar w1"></span>
+            <span class="empty-bar w2"></span>
+          </span>
+        </div>
         <b data-i18n="empty.title">把视频拖进来，或点左上角「打开视频」</b>
         <span data-i18n="empty.support">支持 mp4 / mkv / mov / avi / flv / wmv / ts / webm / 音频文件</span><br>
         <span data-i18n="empty.hint">识别完成后可以在这里边看边改字幕</span>
@@ -54,10 +96,19 @@
     </div>
 
     <div class="playbar">
-      <button id="btnPlay" data-i18n-title="play.title" title="播放/暂停 (空格)">▶</button>
-      <button id="btnPrev" data-i18n-title="play.prev" title="上一句 (↑)">⏮</button>
-      <button id="btnNext" data-i18n-title="play.next" title="下一句 (↓)">⏭</button>
-      <button id="btnLoop" class="sm" data-i18n-title="play.loop" title="单句循环">🔁</button>
+      <button id="btnPlay" class="transport" data-i18n-title="play.title" title="播放/暂停 (空格)">
+        <svg class="ico ico-solid ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+        <svg class="ico ico-solid ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.5" height="13" rx="1"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1"/></svg>
+      </button>
+      <button id="btnPrev" class="transport" data-i18n-title="play.prev" title="上一句 (↑)">
+        <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5v13"/><path d="M18 6.5v11L9.5 12z"/></svg>
+      </button>
+      <button id="btnNext" class="transport" data-i18n-title="play.next" title="下一句 (↓)">
+        <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5.5v13"/><path d="M6 6.5v11L14.5 12z"/></svg>
+      </button>
+      <button id="btnLoop" class="transport" data-i18n-title="play.loop" title="单句循环">
+        <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 7.5H7a3 3 0 0 0-3 3v.5"/><path d="m15 5 2.5 2.5L15 10"/><path d="M6.5 16.5H17a3 3 0 0 0 3-3V13"/><path d="m9 19-2.5-2.5L9 14"/></svg>
+      </button>
       <span class="time" id="timeLabel">00:00:00 / 00:00:00</span>
       <input type="range" id="seek" min="0" max="1000" value="0">
       <select id="selSpeed" data-i18n-title="play.speed" title="播放速度" style="padding:3px 6px">
@@ -81,7 +132,10 @@
   <section class="right">
     <div class="list-toolbar">
       <div class="tb-row">
-        <input type="text" id="search" data-i18n-placeholder="list.search" placeholder="搜索字幕内容…">
+        <div class="search-box">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          <input type="text" id="search" data-i18n-placeholder="list.search" placeholder="搜索字幕内容…">
+        </div>
         <button class="chip on" data-filter="all" data-i18n="list.all">全部</button>
         <button class="chip" data-filter="low" data-i18n="list.low">低置信度</button>
         <button class="chip" data-filter="num" data-i18n="list.num">含数字</button>
@@ -89,7 +143,7 @@
         <span class="grow" style="flex:1"></span>
         <span class="hint" id="tbCount"></span>
       </div>
-      <div class="tb-row">
+      <div class="tb-row tb-actions">
         <button id="btnPrevLow" class="sm" data-i18n="list.prevLow" data-i18n-title="list.prevLowTip" title="跳到上一处低置信度">▲ 可疑</button>
         <button id="btnNextLow" class="sm" data-i18n="list.nextLow" data-i18n-title="list.nextLowTip" title="跳到下一处低置信度">可疑 ▼</button>
         <button id="btnSplit" class="sm" data-i18n="list.split" data-i18n-title="list.splitTip" title="按标点拆分过长字幕">拆分长句</button>
@@ -97,9 +151,10 @@
         <button id="btnRedo" class="sm" data-i18n="list.redo" data-i18n-title="list.redoTip" title="把选中的这几句重新识别一遍">重识别选中</button>
         <button id="btnAiPolish" class="sm ai" data-i18n="list.polish" data-i18n-title="list.polishTip" title="用 AI 修正同音错字、补全标点">✦ AI 润色</button>
         <button id="btnShift" class="sm" data-i18n="list.shift" data-i18n-title="list.shiftTip" title="整体时间偏移">时间偏移</button>
-        <span class="grow" style="flex:1"></span>
-        <button id="btnExport" class="sm" data-i18n="list.export">导出</button>
-        <button id="btnBurn" class="sm primary" data-i18n="list.burn">合成视频</button>
+        <div class="tb-right">
+          <button id="btnExport" class="sm" data-i18n="list.export">导出</button>
+          <button id="btnBurn" class="sm primary" data-i18n="list.burn">合成视频</button>
+        </div>
       </div>
     </div>
     <div class="cues" id="cues"></div>

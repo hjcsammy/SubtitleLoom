@@ -112,6 +112,8 @@ python -m venv .venv
 ### 边看边改
 
 - **波形时间轴**：点击定位，拖动字幕块移动或拖动两端改时间，滚轮缩放 / 拖动空白平移 / 「适应」显示全片
+- **字幕质检**：过短 / 语速快 / 单行过长 / 前后重叠 / 缺译文 / 低置信度，可逐条定位，一键修复重叠和过短
+- 双语字幕的原文 / 译文可分别双击编辑；支持导入 ASS/SSA，导出 ASS 样式字幕
 - 播放器与字幕列表联动：点时间码跳转、双击改时间、单句循环、0.5×~2× 变速
 - 低置信度高亮、`▲可疑 / 可疑▼` 逐条跳转、含数字 / 过长筛选、全文搜索
 - 拆分长句、合并相邻、整体时间偏移、**单句重识别**（带前后文提示词，只截那一小段音频）
@@ -122,6 +124,7 @@ python -m venv .venv
 | 格式 | 说明 |
 |---|---|
 | SRT / VTT | 标准字幕，可直接给播放器或剪辑软件 |
+| ASS / SSA | 带颜色、字体和描边的样式字幕（使用「合成视频」里的样式设置）；导入也支持 ASS/SSA |
 | TXT | 纯文本，可带时间码 |
 | Word | 逐条对照；勾选 **AI 段落稿** 则整理成连贯文章（首行缩进两行、1.5 倍行距） |
 | JSON | 工程数据，便于二次处理 |
@@ -189,7 +192,7 @@ Pascal 架构（如 GTX 1060）不支持高效 fp16，会回退到 CPU。也就�
 | [LICENSE](LICENSE) | MIT |
 | [docs/](docs) | 界面截图（深色 / 浅色） |
 
-开发调试：`python tools/smoke.py --base http://127.0.0.1:8765 --video 某视频.mp4` 跑一遍接口冒烟。
+单元测试：`python -m unittest discover -s tests -t .`；接口冒烟：`python tools/smoke.py --base http://127.0.0.1:8765 --video 某视频.mp4`。
 
 ## HTTP API
 
@@ -203,7 +206,7 @@ Pascal 架构（如 GTX 1060）不支持高效 fp16，会回退到 CPU。也就�
 | POST | `/api/jobs/ai` · `/api/jobs/compose` | AI 校对/翻译 · 整理成段落稿 |
 | POST | `/api/jobs/burn` | 烧录 / 封装字幕轨 |
 | GET | `/api/jobs/<id>/stream` | SSE：`progress` / `segment` / `log` / `done` / `error` |
-| POST | `/api/export` · `/api/import` | 导出（srt/vtt/txt/docx/json）· 导入现成字幕 |
+| POST | `/api/export` · `/api/import` | 导出（srt/vtt/ass/txt/docx/json）· 导入现成字幕（srt/vtt/ass/ssa/txt/json） |
 | GET | `/api/waveform?path=` | 音频波形（用于时间轴，按文件 mtime 缓存） |
 | GET | `/api/text?lang=` | 界面文案包（i18n） |
 
@@ -247,6 +250,9 @@ app/
 tools/
   smoke.py           HTTP 冒烟测试
   make_icon.py       生成图标
+tests/
+  test_subtitles.py  字幕解析 / 导出单元测试
+  test_media.py      媒体命令超时测试
 dev.cmd              源码快速启动
 build.ps1            一键打包
 ```

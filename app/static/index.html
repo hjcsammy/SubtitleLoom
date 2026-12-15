@@ -156,6 +156,10 @@
         <button class="chip" data-filter="long" data-i18n="list.long">过长</button>
         <span class="grow" style="flex:1"></span>
         <span class="hint" id="tbCount"></span>
+        <button id="btnQC" class="qc-btn" data-i18n-title="qc.title" title="字幕质检">
+          <span class="qc-badge" id="qcBadge" hidden>0</span>
+          <span data-i18n="qc.button">质检</span>
+        </button>
       </div>
       <div class="tb-row tb-actions">
         <button id="btnPrevLow" class="sm" data-i18n="list.prevLow" data-i18n-title="list.prevLowTip" title="跳到上一处低置信度">▲ 可疑</button>
@@ -341,6 +345,21 @@
   </div>
 </div>
 
+<!-- 质检 -->
+<div class="modal-mask" id="mQC">
+  <div class="modal" style="width:640px">
+    <h3 data-i18n="qc.title">字幕质检</h3>
+    <div class="body">
+      <div class="hint" id="qcSummary"></div>
+      <div class="qc-list" id="qcList"></div>
+    </div>
+    <div class="foot">
+      <button id="qcFix" data-i18n="qc.fix">修复重叠 / 过短</button>
+      <button id="qcClose" class="primary" data-i18n="qc.close">关闭</button>
+    </div>
+  </div>
+</div>
+
 <!-- 导出 -->
 <div class="modal-mask" id="mExport">
   <div class="modal" style="width:520px">
@@ -349,6 +368,7 @@
       <div class="field"><label data-i18n="export.format">格式</label><select id="exFormat">
         <option value="srt" data-i18n="export.fmt.srt">SRT 字幕（.srt）</option>
         <option value="vtt" data-i18n="export.fmt.vtt">WebVTT（.vtt）</option>
+        <option value="ass" data-i18n="export.fmt.ass">ASS/SSA 样式字幕（.ass）</option>
         <option value="txt" data-i18n="export.fmt.txt">纯文本（.txt）</option>
         <option value="docx" data-i18n="export.fmt.docx">Word 文档（.docx，段落式）</option>
         <option value="json" data-i18n="export.fmt.json">JSON 工程数据</option>

@@ -9,7 +9,8 @@ from . import paths
 
 
 def _run(cmd, timeout=120):
-    p = subprocess.run(cmd, capture_output=True, creationflags=0x08000000 if os.name == "nt" else 0)
+    p = subprocess.run(cmd, capture_output=True, timeout=timeout,
+                       creationflags=0x08000000 if os.name == "nt" else 0)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or b"").decode("utf-8", "replace")[:2000])
     return p.stdout.decode("utf-8", "replace")

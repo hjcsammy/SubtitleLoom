@@ -117,6 +117,8 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 ### Edit while you watch
 
 - **Waveform timeline**: click to seek, drag a cue to move it, drag its edges to trim, scroll to zoom / drag empty space to pan / **Fit** shows the whole video
+- **Subtitle QC**: too short / fast / long line / overlap / missing translation / low confidence, with per-cue jump and one-click fixes for overlaps and short cues
+- Original and translation lines are independently editable (double-click either); ASS/SSA import and ASS styled export are supported
 - Player and cue list stay in sync: click a timestamp to jump, double-click to edit it, loop one cue, 0.5×–2× speed
 - Low-confidence highlighting, `▲/▼ suspicious` navigation, filters (numbers / too long), full-text search
 - Split long cues, merge neighbours, shift all times, **re-recognize a single cue** (with neighbour context)
@@ -127,6 +129,7 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 | Format | Notes |
 |---|---|
 | SRT / VTT | Standard subtitles for players and editors |
+| ASS / SSA | Styled subtitles with colour, font and outline (uses the Burn style settings); ASS/SSA import is supported too |
 | TXT | Plain text, optionally with timecodes |
 | Word | One paragraph per cue — or tick **AI paragraphs** to get a flowing article (first-line indent, 1.5 spacing) |
 | JSON | Project data for further processing |
@@ -214,6 +217,9 @@ app/
   config.py          settings persistence (data/settings.json)
   static/            index.html · app.js · timeline.js · i18n.js · theme.js · style.css
   locales/           zh-Hans.json · en.json
+tests/
+  test_subtitles.py  subtitle parsing / export unit tests
+  test_media.py      media helper timeout test
 tools/smoke.py       HTTP smoke test
 dev.cmd              quick start from source
 build.ps1            one-click packaging
@@ -223,6 +229,8 @@ build.ps1            one-click packaging
 
 The UI itself talks to a local HTTP engine; you can script against it:
 
+Unit tests: `python -m unittest discover -s tests -t .`; HTTP smoke test: `python tools/smoke.py --base http://127.0.0.1:8765 --video some-video.mp4`.
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/state` | settings, model list, ffmpeg status, CUDA probe |
@@ -231,7 +239,7 @@ The UI itself talks to a local HTTP engine; you can script against it:
 | POST | `/api/jobs/ai` · `/api/jobs/compose` | AI proofread/translate · paragraph draft |
 | POST | `/api/jobs/burn` | burn in / mux subtitles |
 | GET | `/api/jobs/<id>/stream` | SSE: `progress` / `segment` / `log` / `done` / `error` |
-| POST | `/api/export` · `/api/import` | export (srt/vtt/txt/docx/json) · import existing subtitles |
+| POST | `/api/export` · `/api/import` | export (srt/vtt/ass/txt/docx/json) · import existing subtitles (srt/vtt/ass/ssa/txt/json) |
 | GET | `/api/waveform?path=` | audio waveform envelope for the timeline (cached per file mtime) |
 | GET | `/api/text?lang=` | UI string pack (i18n) |
 

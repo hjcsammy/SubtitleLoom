@@ -183,6 +183,160 @@ function isLow(c) {
   return (c.conf !== undefined && c.conf !== null && c.conf < -0.75) || (c.end - c.start) < 0.35;
 }
 
+/* ---------------------------------------------------------------------- QC */
+
+const QC = {
+  minDuration: 0.8,
+  fastCps: 18,
+  lineWidth: 24,
+};
+
+function qcDisplayWidth(line) {
+  let width = 0;
+  for (const ch of line) {
+    width += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60]/.test(ch) ? 1 : 0.55;
+  }
+  return width;
+}
+
+function qcIssues(c, prev, bilingual) {
+  const issues = [];
+  if (isLow(c)) issues.push({ key: 'low', label: t('qc.issue.low') });
+  const dur = c.end - c.start;
+  if (dur < QC.minDuration - 0.001) {
+    issues.push({ key: 'short', label: t('qc.issue.short', null, { dur: dur.toFixed(1) }) });
+  }
+  const text = String(c.text || '');
+  if (dur > 0) {
+    const chars = [...text.replace(/\s+/g, ' ').trim()].length;
+    const cps = chars / dur;
+    if (cps > QC.fastCps) {
+      issues.push({ key: 'fast', label: t('qc.issue.fast', null, { cps: Math.round(cps) }) });
+    }
+  }
+  let longLine = false;
+  for (const line of text.split(/\r?\n/)) {
+    const clean = line.trim();
+    if (clean && qcDisplayWidth(clean) > QC.lineWidth) { longLine = true; break; }
+  }
+  if (longLine) issues.push({ key: 'line', label: t('qc.issue.line') });
+  if (prev && c.start < prev.end - 0.05) issues.push({ key: 'overlap', label: t('qc.issue.overlap') });
+  if (bilingual && !String(c.text2 || '').trim()) {
+    issues.push({ key: 'missing', label: t('qc.issue.missing') });
+  }
+  return issues;
+}
+
+function qcAnalyze() {
+  const cues = S.cues;
+  const bilingual = cues.some(c => String(c.text2 || '').trim());
+  const items = [];
+  cues.forEach((c, i) => {
+    const issues = qcIssues(c, i > 0 ? cues[i - 1] : null, bilingual);
+    if (issues.length) items.push({ index: i, cue: c, issues });
+  });
+  return { items, bilingual };
+}
+
+function updateQCBadge() {
+  const btn = $('#btnQC');
+  const badge = $('#qcBadge');
+  if (!btn || !badge) return;
+  const n = qcAnalyze().items.length;
+  badge.textContent = String(n);
+  badge.hidden = n === 0;
+  btn.classList.toggle('has-issues', n > 0);
+}
+
+function openQC() {
+  renderQC();
+  openModal($('#mQC'));
+}
+
+function renderQC() {
+  if (!$('#qcList')) return;
+  const items = qcAnalyze().items;
+  $('#qcSummary').textContent = t('qc.summary', null, { n: S.cues.length, m: items.length });
+  const list = $('#qcList');
+  list.textContent = '';
+  $('#qcFix').disabled = items.length === 0;
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hint qc-empty';
+    empty.textContent = t('qc.ok');
+    list.appendChild(empty);
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'qc-item';
+    const time = document.createElement('button');
+    time.className = 'qc-time';
+    time.textContent = fmt(item.cue.start).slice(0, 12);
+    time.title = t('qc.jump');
+    const text = document.createElement('span');
+    text.className = 'qc-text';
+    text.textContent = item.cue.text || item.cue.text2 || '—';
+    const tags = document.createElement('span');
+    tags.className = 'qc-tags';
+    for (const issue of item.issues) {
+      const tag = document.createElement('span');
+      tag.className = 'qc-tag';
+      tag.textContent = issue.label;
+      tags.appendChild(tag);
+    }
+    const jump = document.createElement('button');
+    jump.className = 'sm qc-jump';
+    jump.textContent = t('qc.jump');
+    const go = () => {
+      closeModal($('#mQC'));
+      selectCue(item.index);
+    };
+    time.addEventListener('click', go);
+    jump.addEventListener('click', go);
+    row.append(time, text, tags, jump);
+    frag.appendChild(row);
+  }
+  list.appendChild(frag);
+}
+
+function qcAutoFix() {
+  const cues = S.cues;
+  const mediaDur = Number(S.info?.duration) || 0;
+  const needs = cues.some((c, i) =>
+    (i > 0 && c.start < cues[i - 1].end - 0.02) || (c.end - c.start < QC.minDuration - 0.001));
+  if (!needs) { toast(t('qc.nothingToFix')); return; }
+  const activeCue = S.active >= 0 ? cues[S.active] : null;
+  const undoBefore = S.undo.slice();
+  const redoBefore = S.redo.slice();
+  const before = JSON.stringify(cues);
+  snapshot();
+  S._lastHit = undefined;
+  sortCues();
+  for (let i = 0; i < S.cues.length; i++) {
+    const c = S.cues[i];
+    if (c.end - c.start >= QC.minDuration - 0.001) continue;
+    const cap = i + 1 < S.cues.length ? S.cues[i + 1].start : (mediaDur > 0 ? mediaDur : c.start + QC.minDuration);
+    const nextEnd = Math.min(cap, c.start + QC.minDuration);
+    if (nextEnd > c.end + 0.001) c.end = Math.round(nextEnd * 1000) / 1000;
+  }
+  if (JSON.stringify(cues) === before) {
+    S.undo = undoBefore;
+    S.redo = redoBefore;
+    toast(t('qc.nothingToFix'));
+    return;
+  }
+  S.sel.clear();
+  S.active = activeCue ? S.cues.indexOf(activeCue) : -1;
+  updateActiveRow();
+  renderCues();
+  stats();
+  markDirty();
+  renderQC();
+  toast(t('qc.fixed'));
+}
+
 /* ------------------------------------------------------------ undo / dirty */
 
 function snapshot() {
@@ -243,6 +397,7 @@ function filtered() {
 
 function renderCues() {
   if (window.SLTimeline) SLTimeline.schedule();
+  updateQCBadge();
   const box = $('#cues');
   box.innerHTML = '';
   S.rows.clear();
@@ -301,16 +456,18 @@ function cueRow(c, i) {
   txt.dataset.i = i;
   if (c.edited) { const dot = document.createElement('span'); dot.textContent = '✎ '; dot.style.color = '#6f8fb8'; dot.style.fontSize = '11px'; txt.appendChild(dot); }
   const t1 = document.createElement('span');
+  t1.className = 't1';
   t1.textContent = c.text || '';
+  t1.addEventListener('dblclick', e => { e.stopPropagation(); startEdit(i, t1, 'text'); });
   txt.appendChild(t1);
   if (c.text2) {
     const t2 = document.createElement('span');
     t2.className = 't2';
     t2.textContent = c.text2;
+    t2.addEventListener('dblclick', e => { e.stopPropagation(); startEdit(i, t2, 'text2'); });
     txt.appendChild(t2);
   }
   txt.addEventListener('click', () => { if (S.active !== i) selectCue(i); });
-  txt.addEventListener('dblclick', () => startEdit(i, txt));
 
   const conf = document.createElement('div');
   conf.className = 'conf';
@@ -509,9 +666,11 @@ function jumpLow(dir) {
 
 /* ------------------------------------------------------------------ editing */
 
-function startEdit(i, txtEl) {
+function startEdit(i, txtEl, field = 'text') {
   const c = S.cues[i];
   if (!c) return;
+  const key = field === 'text2' ? 'text2' : 'text';
+  const original = key === 'text2' ? (c.text2 || '') : (c.text || '');
   txtEl.contentEditable = 'true';
   txtEl.focus();
   const range = document.createRange();
@@ -526,11 +685,19 @@ function startEdit(i, txtEl) {
     txtEl.removeEventListener('keydown', onKey);
     if (!commit) { renderCues(); return; }
     const newText = txtEl.textContent.replace(/\s+$/, '').trim();
-    if (newText && newText !== c.text) {
-      snapshot();
-      c.text = newText;
-      c.edited = true;
-      markDirty();
+    if (newText !== original) {
+      if (key === 'text') {
+        if (newText) {
+          snapshot();
+          c.text = newText;
+          c.edited = true;
+          markDirty();
+        }
+      } else {
+        snapshot();
+        if (newText) c.text2 = newText; else delete c.text2;
+        markDirty();
+      }
     }
     renderCues();
   };
@@ -933,6 +1100,7 @@ async function doExport(openAfter) {
   const name = ($('#exName').value.trim() || baseName());
   const out = `${dir}\\${name}.${fmt}`;
   const opts = { bilingual: $('#exBilingual').checked, with_time: $('#exTime').checked, title: S.cfg.docx?.title || name };
+  if (fmt === 'ass') opts.style = { ...(S.cfg.burn || {}) };
   if ($('#exCompose').checked && (fmt === 'docx' || fmt === 'txt')) {
     if (!aiConfigured()) {
       toast(t('toast.aiNotConfigured'), 'err');
@@ -1488,6 +1656,10 @@ function bindUI() {
   });
 
   $('#btnExport').addEventListener('click', openExport);
+  $('#btnQC').addEventListener('click', openQC);
+  $('#qcClose').addEventListener('click', () => closeModal($('#mQC')));
+  $('#qcFix').addEventListener('click', qcAutoFix);
+  $('#mQC').addEventListener('click', e => { if (e.target.id === 'mQC') closeModal($('#mQC')); });
   $('#exCancel').addEventListener('click', () => closeModal($('#mExport')));
   $('#exGo').addEventListener('click', () => doExport(false));
   $('#exGoOpen').addEventListener('click', () => doExport(true));
@@ -1559,7 +1731,10 @@ function bindUI() {
     if (e.key === 'ArrowRight') { e.preventDefault(); video.currentTime = Math.min(video.duration, video.currentTime + (e.shiftKey ? 5 : 1)); return; }
     if (e.key === 'Enter' && S.active >= 0) {
       const row = S.rows.get(S.active);
-      if (row) { const t = row.querySelector('.txt'); startEdit(S.active, t); }
+      if (row) {
+        const t = row.querySelector('.txt .t1');
+        if (t) startEdit(S.active, t, 'text');
+      }
     }
   });
 

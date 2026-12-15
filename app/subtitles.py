@@ -51,7 +51,7 @@ def _cue_lines(cue: dict, bilingual: bool) -> list:
 def to_srt(cues: list, bilingual: bool = False) -> str:
     out = []
     for i, c in enumerate(sort_fix([dict(c) for c in cues]), 1):
-        body = "\\N".join(_cue_lines(c, bilingual))
+        body = "\n".join(_cue_lines(c, bilingual))
         out.append(f"{i}\r\n{fmt_ts(c['start'])} --> {fmt_ts(c['end'])}\r\n{body}\r\n")
     return "\r\n".join(out)
 
@@ -257,9 +257,68 @@ def stats(cues: list) -> dict:
 _TIME_RE = r"(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}|\d{1,2}:\d{2}[,.]\d{1,3})"
 
 
+def _ass_text(raw: str) -> str:
+    """Strip ASS override blocks and turn its escape sequences into plain text."""
+    text = re.sub(r"\{[^}]*\}", "", raw or "")
+    text = text.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
+    return text.replace("\\{", "{").replace("\\}", "}").strip()
+
+
+def parse_ass(text: str) -> list:
+    """Parse the [Events] section of an ASS/SSA file."""
+    cues = []
+    fields = None
+    in_events = False
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = raw.strip()
+        if not line or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            in_events = line.lower() == "[events]"
+            fields = None
+            continue
+        if not in_events:
+            continue
+        if line.lower().startswith("format:"):
+            fields = [part.strip().lower() for part in line.split(":", 1)[1].split(",")]
+            continue
+        if not line.lower().startswith("dialogue:"):
+            continue
+        payload = line.split(":", 1)[1].lstrip()
+        if fields:
+            parts = payload.split(",", len(fields) - 1)
+            mapping = dict(zip(fields, parts))
+        else:
+            parts = payload.split(",", 9)
+            if len(parts) < 10:
+                continue
+            mapping = dict(zip(
+                ("layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"),
+                parts,
+            ))
+        try:
+            start = parse_ts((mapping.get("start") or "").strip())
+            end = parse_ts((mapping.get("end") or "").strip())
+        except Exception:
+            continue
+        if end <= start:
+            end = start + 0.6
+        body = _ass_text(mapping.get("text") or "")
+        if not body:
+            continue
+        if "\n" in body:
+            first, rest = body.split("\n", 1)
+            cues.append({"start": start, "end": end, "text": first.strip(), "text2": rest.strip()})
+        else:
+            cues.append({"start": start, "end": end, "text": body})
+    return sort_fix(cues)
+
+
 def parse_subtitle(text: str) -> list:
-    """Parse SRT / VTT / simple 'time -> time' blocks into cues."""
+    """Parse SRT / VTT / ASS / SSA / simple 'time -> time' blocks into cues."""
     text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
+    if re.search(r"(?im)^\s*\[events\]\s*$", text):
+        return parse_ass(text)
     cues = []
     for block in re.split(r"\n\s*\n", text):
         lines = [ln.strip() for ln in block.split("\n") if ln.strip()]

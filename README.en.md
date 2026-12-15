@@ -116,6 +116,7 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 
 ### Edit while you watch
 
+- **Waveform timeline**: click to seek, drag a cue to move it, drag its edges to trim, scroll to zoom / drag empty space to pan / **Fit** shows the whole video
 - Player and cue list stay in sync: click a timestamp to jump, double-click to edit it, loop one cue, 0.5×–2× speed
 - Low-confidence highlighting, `▲/▼ suspicious` navigation, filters (numbers / too long), full-text search
 - Split long cues, merge neighbours, shift all times, **re-recognize a single cue** (with neighbour context)
@@ -203,7 +204,7 @@ app/
   main.py            entry point: single instance, engine process, window, drag & drop
   server.py          Flask API (SSE jobs, export, burn, AI)
   asr.py             faster-whisper wrapper (model cache, streaming segments, normalisation)
-  media.py           ffmpeg/ffprobe (probe, extract audio, thumbnails, burn)
+  media.py           ffmpeg/ffprobe (probe, extract audio, thumbnails, waveform, burn)
   subtitles.py       parse/export (SRT/VTT/TXT/DOCX/JSON/ASS)
   models_registry.py model catalog + resumable download (hf-mirror / ModelScope fallback)
   ai.py              OpenAI-compatible polish / translate / paragraph draft
@@ -211,7 +212,7 @@ app/
   glossary.py        corrections table
   info.py            version / repo / license
   config.py          settings persistence (data/settings.json)
-  static/            index.html · app.js · i18n.js · theme.js · style.css
+  static/            index.html · app.js · timeline.js · i18n.js · theme.js · style.css
   locales/           zh-Hans.json · en.json
 tools/smoke.py       HTTP smoke test
 dev.cmd              quick start from source
@@ -231,6 +232,7 @@ The UI itself talks to a local HTTP engine; you can script against it:
 | POST | `/api/jobs/burn` | burn in / mux subtitles |
 | GET | `/api/jobs/<id>/stream` | SSE: `progress` / `segment` / `log` / `done` / `error` |
 | POST | `/api/export` · `/api/import` | export (srt/vtt/txt/docx/json) · import existing subtitles |
+| GET | `/api/waveform?path=` | audio waveform envelope for the timeline (cached per file mtime) |
 | GET | `/api/text?lang=` | UI string pack (i18n) |
 
 ## Tech stack

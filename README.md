@@ -111,6 +111,7 @@ python -m venv .venv
 
 ### 边看边改
 
+- **波形时间轴**：点击定位，拖动字幕块移动或拖动两端改时间，滚轮缩放 / 拖动空白平移 / 「适应」显示全片
 - 播放器与字幕列表联动：点时间码跳转、双击改时间、单句循环、0.5×~2× 变速
 - 低置信度高亮、`▲可疑 / 可疑▼` 逐条跳转、含数字 / 过长筛选、全文搜索
 - 拆分长句、合并相邻、整体时间偏移、**单句重识别**（带前后文提示词，只截那一小段音频）
@@ -203,6 +204,7 @@ Pascal 架构（如 GTX 1060）不支持高效 fp16，会回退到 CPU。也就�
 | POST | `/api/jobs/burn` | 烧录 / 封装字幕轨 |
 | GET | `/api/jobs/<id>/stream` | SSE：`progress` / `segment` / `log` / `done` / `error` |
 | POST | `/api/export` · `/api/import` | 导出（srt/vtt/txt/docx/json）· 导入现成字幕 |
+| GET | `/api/waveform?path=` | 音频波形（用于时间轴，按文件 mtime 缓存） |
 | GET | `/api/text?lang=` | 界面文案包（i18n） |
 
 ## 打包
@@ -231,7 +233,7 @@ app/
   main.py            入口：单实例、拉起引擎进程、开窗口、拖拽
   server.py          Flask API（SSE 任务流、导出、烧录、AI）
   asr.py             faster-whisper 封装（模型缓存、流式分段、文本规范化）
-  media.py           ffmpeg/ffprobe（探测、抽音轨、截帧、烧录）
+  media.py           ffmpeg/ffprobe（探测、抽音轨、截帧、波形、烧录）
   subtitles.py       字幕解析/导出（SRT/VTT/TXT/DOCX/JSON/ASS）
   models_registry.py 模型目录 + 断点续传下载（hf-mirror / ModelScope 自动切源）
   ai.py              OpenAI 兼容接口：润色 / 翻译 / 段落稿
@@ -240,7 +242,7 @@ app/
   info.py            版本 / GitHub / 许可证
   config.py          设置持久化（data/settings.json）
   paths.py           运行路径（源码 / 打包两种形态）
-  static/            index.html · app.js · i18n.js · theme.js · style.css
+  static/            index.html · app.js · timeline.js · i18n.js · theme.js · style.css
   locales/           zh-Hans.json · en.json
 tools/
   smoke.py           HTTP 冒烟测试

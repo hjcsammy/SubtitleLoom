@@ -167,3 +167,64 @@ def concat_clip(video: str, out_path: str, start: float, end: float) -> str:
     ]
     _run(cmd, timeout=1200)
     return out_path
+
+
+def waveform(path: str, rate: int = 100) -> bytes:
+    """Return an RMS audio envelope as one byte (0-255) per 1/rate second.
+
+    The audio is decoded at 8 kHz mono; the result is stored in a compact byte string
+    that the UI draws directly and zooms/pans without another ffmpeg pass.
+    """
+    import numpy as np
+
+    rate = max(20, min(200, int(rate)))
+    sample_rate = 8000
+    bucket = max(1, sample_rate // rate)
+    cmd = [
+        paths.ffmpeg_path(), "-v", "error", "-i", path,
+        "-vn", "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-",
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            creationflags=0x08000000 if os.name == "nt" else 0)
+    chunks = []
+    carry = np.empty(0, dtype=np.float32)
+    odd = b""
+    try:
+        assert proc.stdout is not None
+        while True:
+            raw = proc.stdout.read(1 << 20)
+            if not raw:
+                break
+            if odd:
+                raw = odd + raw
+                odd = b""
+            if len(raw) % 2:
+                odd = raw[-1:]
+                raw = raw[:-1]
+            if not raw:
+                continue
+            samples = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+            if carry.size:
+                samples = np.concatenate([carry, samples])
+            n = samples.size // bucket
+            if n:
+                blocks = samples[: n * bucket].reshape(n, bucket)
+                chunks.append(np.sqrt(np.mean(blocks * blocks, axis=1)))
+                samples = samples[n * bucket:]
+            carry = samples
+        err = proc.stderr.read() if proc.stderr else b""
+        code = proc.wait()
+    except BaseException:
+        proc.kill()
+        raise
+    if code != 0:
+        raise RuntimeError((err or b"").decode("utf-8", "replace")[:2000] or "无法读取音频波形")
+    if not chunks:
+        return b""
+    vals = np.concatenate(chunks)
+    peak = float(np.percentile(vals, 99.5)) if vals.size else 0.0
+    if peak <= 1e-6:
+        return bytes(vals.size)
+    norm = np.clip(vals / peak, 0.0, 1.0)
+    # sqrt keeps quiet speech visible without making silence look loud
+    return (np.sqrt(norm) * 255.0).astype(np.uint8).tobytes()

@@ -176,6 +176,7 @@ function stats() {
   $('#stChars').textContent = chars;
   $('#stLow').textContent = low;
   $('#stDur').textContent = fmtShort(dur);
+  if (window.SLTimeline) SLTimeline.schedule();
 }
 
 function isLow(c) {
@@ -241,6 +242,7 @@ function filtered() {
 }
 
 function renderCues() {
+  if (window.SLTimeline) SLTimeline.schedule();
   const box = $('#cues');
   box.innerHTML = '';
   S.rows.clear();
@@ -277,6 +279,7 @@ function cueRow(c, i) {
     if (cb.checked) S.sel.add(i); else S.sel.delete(i);
     row.classList.toggle('sel', cb.checked);
     setStatus(t('status.selected', null, { n: S.sel.size }));
+    if (window.SLTimeline) SLTimeline.schedule();
   });
 
   const time = document.createElement('div');
@@ -339,7 +342,10 @@ function miniBtn(label, title, fn) {
 function selectCue(i, seek = true) {
   S.active = i;
   updateActiveRow();
-  if (seek) seekTo(S.cues[i].start + 0.02);
+  const c = S.cues[i];
+  if (!c) return;
+  if (seek && window.SLTimeline) SLTimeline.ensureTime(c.start, c.end);
+  if (seek) seekTo(c.start + 0.02);
 }
 
 function updateActiveRow() {
@@ -354,6 +360,7 @@ function updateActiveRow() {
       }
     }
   }
+  if (window.SLTimeline) SLTimeline.schedule();
 }
 
 /* ------------------------------------------------------------------ player */
@@ -425,22 +432,22 @@ function updateCaption() {
   }
   if (video.duration) {
     $('#timeLabel').textContent = `${fmt(t).slice(0, 8)} / ${fmt(video.duration).slice(0, 8)}`;
-    $('#seek').value = String(Math.round((t / video.duration) * 1000));
   }
+  if (window.SLTimeline) SLTimeline.schedule();
 }
 
 function bindPlayer() {
   video.addEventListener('timeupdate', updateCaption);
   video.addEventListener('loadedmetadata', () => {
-    $('#seek').max = '1000';
+    if (window.SLTimeline && Number.isFinite(video.duration)) SLTimeline.setDuration(video.duration);
     updateCaption();
+  });
+  video.addEventListener('seeking', () => {
+    if (window.SLTimeline) SLTimeline.ensureTime(video.currentTime, video.currentTime);
   });
   video.addEventListener('play', () => { $('#btnPlay').classList.add('playing'); });
   video.addEventListener('pause', () => { $('#btnPlay').classList.remove('playing'); });
   $('#btnPlay').addEventListener('click', () => { video.paused ? video.play() : video.pause(); });
-  $('#seek').addEventListener('input', e => {
-    if (video.duration) video.currentTime = (Number(e.target.value) / 1000) * video.duration;
-  });
   $('#selSpeed').addEventListener('change', e => { video.playbackRate = Number(e.target.value); });
   $('#btnLoop').addEventListener('click', e => {
     S.loop = !S.loop;
@@ -449,6 +456,38 @@ function bindPlayer() {
   });
   $('#btnPrev').addEventListener('click', () => stepCue(-1));
   $('#btnNext').addEventListener('click', () => stepCue(1));
+}
+
+function initTimelineApp() {
+  if (!window.SLTimeline) return;
+  SLTimeline.init({
+    getCues: () => S.cues,
+    getActive: () => S.active,
+    getSelected: () => S.sel,
+    getTime: () => video.currentTime || 0,
+    isPlaying: () => !video.paused,
+    isLow: (c) => isLow(c),
+    selectCue: (i, seek) => selectCue(i, seek),
+    seekTo: (t) => seekTo(t),
+    snapshot: () => snapshot(),
+    commitCue: (cue) => commitTimelineCue(cue),
+  });
+}
+
+function commitTimelineCue(cue) {
+  const chosen = new Set();
+  for (const i of S.sel) if (S.cues[i]) chosen.add(S.cues[i]);
+  S._lastHit = undefined;
+  sortCues();
+  S.sel = new Set();
+  S.cues.forEach((c, i) => { if (chosen.has(c)) S.sel.add(i); });
+  const idx = S.cues.indexOf(cue);
+  if (idx >= 0) S.active = idx;
+  updateActiveRow();
+  renderCues();
+  stats();
+  markDirty();
+  if (idx >= 0 && window.SLTimeline) SLTimeline.ensureTime(cue.start, cue.end);
 }
 
 function stepCue(dir) {
@@ -674,6 +713,7 @@ async function openVideo(path) {
   video.style.display = 'block';
   video.src = '/api/media?path=' + encodeURIComponent(path) + '&v=' + Date.now();
   video.load();
+  if (window.SLTimeline) SLTimeline.attach(path, r.info);
   setStatus(t('toast.opened', null, { w: r.info.width, h: r.info.height, dur: fmtShort(r.info.duration) }));
   S.cfg.ui.last_video = path;
   api('/api/config', { ...S.cfg, ui: S.cfg.ui });
@@ -1555,6 +1595,7 @@ async function boot() {
   }
   renderLanguageOptions();
   bindPlayer();
+  initTimelineApp();
   bindUI();
   await refreshState();
   stats();

@@ -1,4 +1,5 @@
 """Local HTTP API for the SubtitleLoom UI."""
+import base64
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ app.config["JSON_AS_ASCII"] = False
 JOBS: dict = {}
 JOBS_LOCK = threading.Lock()
 THUMB_DIR = paths.ensure_dir(os.path.join(paths.TEMP_DIR, "thumbs"))
+WAVE_DIR = paths.ensure_dir(os.path.join(paths.TEMP_DIR, "waveforms"))
 _FFMPEG_LINE = None
 
 
@@ -168,6 +170,41 @@ def thumb():
         except Exception:
             abort(404)
     return send_file(out, mimetype="image/jpeg")
+
+
+@app.get("/api/waveform")
+def waveform():
+    """Audio envelope for the timeline; cached per file size/mtime/rate."""
+    path = request.args.get("path", "")
+    try:
+        rate = int(request.args.get("rate", "100"))
+    except (TypeError, ValueError):
+        rate = 100
+    rate = max(20, min(200, rate))
+    if not os.path.isfile(path):
+        abort(404)
+    try:
+        st = os.stat(path)
+        key = hashlib.md5(
+            f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{rate}".encode("utf-8")
+        ).hexdigest()
+        cache = os.path.join(WAVE_DIR, key + ".bin")
+        if os.path.isfile(cache):
+            with open(cache, "rb") as f:
+                peaks = f.read()
+        else:
+            peaks = media.waveform(path, rate)
+            tmp = cache + f".{uuid.uuid4().hex[:6]}.tmp"
+            with open(tmp, "wb") as f:
+                f.write(peaks)
+            os.replace(tmp, cache)
+        return jsonify({
+            "ok": True,
+            "rate": rate,
+            "peaks": base64.b64encode(peaks).decode("ascii"),
+        })
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.post("/api/frame-at")

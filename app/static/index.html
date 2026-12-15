@@ -96,29 +96,43 @@
     </div>
 
     <div class="playbar">
-      <button id="btnPlay" class="transport" data-i18n-title="play.title" title="播放/暂停 (空格)">
-        <svg class="ico ico-solid ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
-        <svg class="ico ico-solid ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.5" height="13" rx="1"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1"/></svg>
-      </button>
-      <button id="btnPrev" class="transport" data-i18n-title="play.prev" title="上一句 (↑)">
-        <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5v13"/><path d="M18 6.5v11L9.5 12z"/></svg>
-      </button>
-      <button id="btnNext" class="transport" data-i18n-title="play.next" title="下一句 (↓)">
-        <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5.5v13"/><path d="M6 6.5v11L14.5 12z"/></svg>
-      </button>
-      <button id="btnLoop" class="transport" data-i18n-title="play.loop" title="单句循环">
-        <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 7.5H7a3 3 0 0 0-3 3v.5"/><path d="m15 5 2.5 2.5L15 10"/><path d="M6.5 16.5H17a3 3 0 0 0 3-3V13"/><path d="m9 19-2.5-2.5L9 14"/></svg>
-      </button>
-      <span class="time" id="timeLabel">00:00:00 / 00:00:00</span>
-      <input type="range" id="seek" min="0" max="1000" value="0">
-      <select id="selSpeed" data-i18n-title="play.speed" title="播放速度" style="padding:3px 6px">
-        <option value="0.5">0.5×</option>
-        <option value="0.75">0.75×</option>
-        <option value="1" selected>1×</option>
-        <option value="1.25">1.25×</option>
-        <option value="1.5">1.5×</option>
-        <option value="2">2×</option>
-      </select>
+      <div class="transport-row">
+        <button id="btnPlay" class="transport" data-i18n-title="play.title" title="播放/暂停 (空格)">
+          <svg class="ico ico-solid ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+          <svg class="ico ico-solid ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.5" height="13" rx="1"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1"/></svg>
+        </button>
+        <button id="btnPrev" class="transport" data-i18n-title="play.prev" title="上一句 (↑)">
+          <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5v13"/><path d="M18 6.5v11L9.5 12z"/></svg>
+        </button>
+        <button id="btnNext" class="transport" data-i18n-title="play.next" title="下一句 (↓)">
+          <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5.5v13"/><path d="M6 6.5v11L14.5 12z"/></svg>
+        </button>
+        <button id="btnLoop" class="transport" data-i18n-title="play.loop" title="单句循环">
+          <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 7.5H7a3 3 0 0 0-3 3v.5"/><path d="m15 5 2.5 2.5L15 10"/><path d="M6.5 16.5H17a3 3 0 0 0 3-3V13"/><path d="m9 19-2.5-2.5L9 14"/></svg>
+        </button>
+        <span class="time" id="timeLabel">00:00:00 / 00:00:00</span>
+        <select id="selSpeed" data-i18n-title="play.speed" title="播放速度">
+          <option value="0.5">0.5×</option>
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+      </div>
+      <div class="timeline-panel">
+        <div class="timeline-head">
+          <span class="timeline-title" data-i18n="timeline.title">时间轴</span>
+          <span class="timeline-hint" data-i18n="timeline.hint">拖动字幕块改时间 · 拖动空白平移 · 滚轮缩放</span>
+          <button id="tlZoomOut" class="tl-btn" data-i18n-title="timeline.zoomOut" title="缩小波形">−</button>
+          <button id="tlZoomIn" class="tl-btn" data-i18n-title="timeline.zoomIn" title="放大波形">+</button>
+          <button id="tlZoomFit" class="tl-btn tl-wide" data-i18n="timeline.fit" data-i18n-title="timeline.fitTip" title="显示整个视频">适应</button>
+        </div>
+        <div class="timeline-body" id="timelineBody">
+          <canvas id="timelineCanvas"></canvas>
+          <div class="timeline-empty" id="timelineEmpty" data-i18n="timeline.empty">打开视频后显示波形</div>
+        </div>
+      </div>
     </div>
 
     <div class="statgrid">
@@ -415,6 +429,7 @@
 
 <script src="/static/theme.js"></script>
 <script src="/static/i18n.js"></script>
+<script src="/static/timeline.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

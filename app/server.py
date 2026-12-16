@@ -14,9 +14,18 @@ from flask import Flask, Response, abort, jsonify, request, send_file, stream_wi
 
 from . import ai as ai_mod
 from . import asr, config, glossary, gpu, i18n, info as app_info, media, models_registry, paths, subtitles
+from .i18n import tr
 
 app = Flask(__name__, static_folder=paths.STATIC_DIR, static_url_path="/static")
 app.config["JSON_AS_ASCII"] = False
+
+
+@app.before_request
+def _remember_ui_language():
+    """Keep backend job/error messages in the language the UI is using."""
+    lang = request.headers.get("X-UI-Lang") or request.args.get("lang")
+    if lang:
+        i18n.set_current(lang)
 
 JOBS: dict = {}
 JOBS_LOCK = threading.Lock()
@@ -112,7 +121,7 @@ def state():
             p = subprocess.run([paths.ffmpeg_path(), "-version"], capture_output=True, timeout=15)
             _FFMPEG_LINE = (p.stdout or b"").decode("utf-8", "replace").splitlines()[0]
         except Exception as e:
-            _FFMPEG_LINE = f"ffmpeg 不可用: {e}"
+            _FFMPEG_LINE = tr("ffmpeg 不可用: {err}", "ffmpeg unavailable: {err}", err=e)
     return jsonify({
         "ok": True,
         "config": cfg,
@@ -142,7 +151,9 @@ def probe():
     data = request.get_json(force=True) or {}
     path = data.get("path") or ""
     if not os.path.isfile(path):
-        return jsonify({"ok": False, "error": f"文件不存在: {path}"}), 400
+        return jsonify({"ok": False, "error": tr(
+            "文件不存在: {path}", "File not found: {path}", path=path,
+        )}), 400
     try:
         info = media.probe(path)
     except Exception as e:
@@ -237,31 +248,31 @@ def dialog():
         root.attributes("-topmost", True)
         if kind == "open":
             p = filedialog.askopenfilename(
-                title="选择视频文件",
-                filetypes=[("视频文件", "*.mp4 *.mkv *.mov *.avi *.flv *.wmv *.ts *.m4v *.webm *.mp3 *.wav *.m4a"), ("所有文件", "*.*")],
+                title=tr("选择视频文件", "Choose a video file"),
+                filetypes=[(tr("视频文件", "Video files"), "*.mp4 *.mkv *.mov *.avi *.flv *.wmv *.ts *.m4v *.webm *.mp3 *.wav *.m4a"), (tr("所有文件", "All files"), "*.*")],
             )
         elif kind == "open_subs":
             p = filedialog.askopenfilename(
-                title="选择字幕文件",
-                filetypes=[("字幕文件", "*.srt *.vtt *.ass *.ssa *.txt *.json"), ("所有文件", "*.*")],
+                title=tr("选择字幕文件", "Choose a subtitle file"),
+                filetypes=[(tr("字幕文件", "Subtitle files"), "*.srt *.vtt *.ass *.ssa *.txt *.json"), (tr("所有文件", "All files"), "*.*")],
             )
         elif kind == "open_batch":
             batch = filedialog.askopenfilenames(
-                title="选择视频文件（可多选）",
-                filetypes=[("视频文件", "*.mp4 *.mkv *.mov *.avi *.flv *.wmv *.ts *.m4v *.webm *.mp3 *.wav *.m4a"), ("所有文件", "*.*")],
+                title=tr("选择视频文件（可多选）", "Choose video files (multiple)"),
+                filetypes=[(tr("视频文件", "Video files"), "*.mp4 *.mkv *.mov *.avi *.flv *.wmv *.ts *.m4v *.webm *.mp3 *.wav *.m4a"), (tr("所有文件", "All files"), "*.*")],
             )
             root.destroy()
             return jsonify({"ok": True, "paths": list(batch or [])})
         elif kind == "save":
             p = filedialog.asksaveasfilename(
-                title="保存文件",
+                title=tr("保存文件", "Save file"),
                 defaultextension=data.get("ext") or "",
                 initialfile=data.get("name") or "",
                 initialdir=data.get("dir") or "",
-                filetypes=data.get("filetypes") or [("所有文件", "*.*")],
+                filetypes=data.get("filetypes") or [(tr("所有文件", "All files"), "*.*")],
             )
         else:
-            p = filedialog.askdirectory(title="选择文件夹", initialdir=data.get("dir") or "")
+            p = filedialog.askdirectory(title=tr("选择文件夹", "Choose a folder"), initialdir=data.get("dir") or "")
         root.destroy()
         return jsonify({"ok": True, "path": p or ""})
     except Exception as e:
@@ -302,34 +313,41 @@ def _opts_from(data: dict) -> dict:
 def _transcribe_worker(job: Job, video: str, opts: dict):
     wav = os.path.join(paths.TEMP_DIR, f"asr_{job.id}.wav")
     try:
-        job.progress(0.01, "读取音轨…")
+        job.progress(0.01, tr("读取音轨…", "Reading audio…"))
         info = media.probe(video)
         duration = float(info.get("duration") or 0)
         if not info.get("has_audio"):
-            raise RuntimeError("该文件没有音频轨")
+            raise RuntimeError(tr("该文件没有音频轨", "This file has no audio track"))
         media.extract_wav(video, wav)
         if job.cancel.is_set():
             raise RuntimeError("cancelled")
-        job.progress(0.04, "加载模型…")
+        job.progress(0.04, tr("加载模型…", "Loading model…"))
         count = [0]
 
         def on_segment(cue):
             count[0] += 1
             job.emit({"type": "segment", "cue": cue})
             if duration:
-                job.progress(0.05 + 0.93 * min(1.0, cue["end"] / duration), f"已识别 {count[0]} 句")
+                job.progress(0.05 + 0.93 * min(1.0, cue["end"] / duration),
+                             tr("已识别 {n} 句", "Recognized {n} cues", n=count[0]))
 
-        job.log(f"模型 {opts['model']}｜语言 {opts['language']}｜{duration:.1f}s 音频")
+        job.log(tr("模型 {model}｜语言 {language}｜{dur}s 音频",
+                   "Model {model} · language {language} · {dur}s audio",
+                   model=opts["model"], language=opts["language"], dur=f"{duration:.1f}"))
         result = asr.transcribe(wav, opts, on_segment=on_segment, cancel=job.cancel)
         if job.cancel.is_set():
             raise RuntimeError("cancelled")
-        job.log(f"识别设备：{str(result.get('device') or 'cpu').upper()} · {result.get('compute_type') or ''}")
+        job.log(tr("识别设备：{device} · {ctype}",
+                   "Device: {device} · {ctype}",
+                   device=str(result.get("device") or "cpu").upper(),
+                   ctype=result.get("compute_type") or ""))
         if result.get("fallback"):
-            job.log(f"未使用 GPU：{result['fallback']}")
+            job.log(tr("未使用 GPU：{fallback}", "GPU not used: {fallback}",
+                       fallback=result["fallback"]))
         cues = result["cues"]
         if opts.get("auto_split", True):
             cues = subtitles.split_long(cues, float(opts.get("auto_split_sec") or 8.0), 26)
-        job.progress(1.0, "识别完成")
+        job.progress(1.0, tr("识别完成", "Recognition complete"))
         job.done(
             cues=cues,
             language=result.get("language"),
@@ -342,7 +360,7 @@ def _transcribe_worker(job: Job, video: str, opts: dict):
             fallback=result.get("fallback"),
         )
     except Exception as e:
-        job.error("已取消" if str(e) == "cancelled" else str(e))
+        job.error(tr("已取消", "Cancelled") if str(e) == "cancelled" else str(e))
     finally:
         try:
             if os.path.isfile(wav):
@@ -356,10 +374,14 @@ def start_transcribe():
     data = request.get_json(force=True) or {}
     video = data.get("path") or ""
     if not os.path.isfile(video):
-        return jsonify({"ok": False, "error": "视频不存在"}), 400
+        return jsonify({"ok": False, "error": tr("视频不存在", "Video not found")}), 400
     mid = (data.get("model") or config.load().get("model") or "large-v3")
     if not models_registry.is_installed(mid):
-        return jsonify({"ok": False, "error": f"模型 {mid} 未安装，请先在「模型」里下载"}), 400
+        return jsonify({"ok": False, "error": tr(
+            "模型 {mid} 未安装，请先在「模型」里下载",
+            "Model {mid} is not installed. Download it under Models first.",
+            mid=mid,
+        )}), 400
     opts = _opts_from(data)
     job = _start(_transcribe_worker, video, opts, kind="transcribe")
     return jsonify({"ok": True, "job": job.id})
@@ -375,7 +397,7 @@ def _resume_worker(job: Job, video: str, opts: dict, start: float, end: float, p
         if e <= s + 0.05:
             job.done(cues=[], text="", start=s, end=e)
             return
-        job.progress(0.01, "读取剩余音频…")
+        job.progress(0.01, tr("读取剩余音频…", "Reading remaining audio…"))
         media.extract_wav(video, wav, start=s, end=e)
         if job.cancel.is_set():
             raise RuntimeError("cancelled")
@@ -388,15 +410,22 @@ def _resume_worker(job: Job, video: str, opts: dict, start: float, end: float, p
 
         def on_segment(cue):
             if span > 0:
-                job.progress(0.05 + 0.92 * min(1.0, max(0.0, float(cue.get("end") or 0)) / span), "继续识别…")
+                job.progress(0.05 + 0.92 * min(1.0, max(0.0, float(cue.get("end") or 0)) / span),
+                             tr("继续识别…", "Resuming recognition…"))
 
-        job.log(f"从 {s:.1f}s 继续识别，剩余 {span:.1f}s 音频")
+        job.log(tr("从 {start}s 继续识别，剩余 {span}s 音频",
+                   "Resuming from {start}s with {span}s of audio remaining",
+                   start=f"{s:.1f}", span=f"{span:.1f}"))
         result = asr.transcribe(wav, o, on_segment=on_segment, cancel=job.cancel)
         if job.cancel.is_set():
             raise RuntimeError("cancelled")
-        job.log(f"识别设备：{str(result.get('device') or 'cpu').upper()} · {result.get('compute_type') or ''}")
+        job.log(tr("识别设备：{device} · {ctype}",
+                   "Device: {device} · {ctype}",
+                   device=str(result.get("device") or "cpu").upper(),
+                   ctype=result.get("compute_type") or ""))
         if result.get("fallback"):
-            job.log(f"未使用 GPU：{result['fallback']}")
+            job.log(tr("未使用 GPU：{fallback}", "GPU not used: {fallback}",
+                       fallback=result["fallback"]))
         cues = []
         for c in result.get("cues") or []:
             cs = round(float(c.get("start") or 0) + s, 3)
@@ -413,7 +442,7 @@ def _resume_worker(job: Job, video: str, opts: dict, start: float, end: float, p
             cues.append(c)
         if opts.get("auto_split", True):
             cues = subtitles.split_long(cues, float(opts.get("auto_split_sec") or 8.0), 26)
-        job.progress(1.0, "识别完成")
+        job.progress(1.0, tr("识别完成", "Recognition complete"))
         job.done(
             cues=cues,
             text="".join(c.get("text") or "" for c in cues),
@@ -425,7 +454,7 @@ def _resume_worker(job: Job, video: str, opts: dict, start: float, end: float, p
             fallback=result.get("fallback"),
         )
     except Exception as e:
-        job.error("已取消" if str(e) == "cancelled" else str(e))
+        job.error(tr("已取消", "Cancelled") if str(e) == "cancelled" else str(e))
     finally:
         try:
             if os.path.isfile(wav):
@@ -439,13 +468,19 @@ def start_resume():
     data = request.get_json(force=True) or {}
     video = data.get("path") or ""
     if not os.path.isfile(video):
-        return jsonify({"ok": False, "error": "视频不存在"}), 400
+        return jsonify({"ok": False, "error": tr("视频不存在", "Video not found")}), 400
     mid = (data.get("model") or config.load().get("model") or "large-v3")
     if not models_registry.is_installed(mid):
-        return jsonify({"ok": False, "error": f"模型 {mid} 未安装，请先在「模型」里下载"}), 400
+        return jsonify({"ok": False, "error": tr(
+            "模型 {mid} 未安装，请先在「模型」里下载",
+            "Model {mid} is not installed. Download it under Models first.",
+            mid=mid,
+        )}), 400
     start = float(data.get("start") or 0)
     if start <= 0.01:
-        return jsonify({"ok": False, "error": "没有可继续的识别进度"}), 400
+        return jsonify({"ok": False, "error": tr(
+            "没有可继续的识别进度", "There is no recognition progress to resume",
+        )}), 400
     opts = _opts_from(data)
     prompt = (data.get("prompt") or "").strip()[:600]
     job = _start(_resume_worker, video, opts, start, float(data.get("end") or 0), prompt, kind="resume")
@@ -458,7 +493,7 @@ def _retranscribe_worker(job: Job, video: str, start: float, end: float, opts: d
         pad = 0.35
         s = max(0.0, start - pad)
         e = max(s + 0.6, end + pad)
-        job.progress(0.05, "截取音频…")
+        job.progress(0.05, tr("截取音频…", "Extracting audio…"))
         media.extract_wav(video, wav, start=s, end=e)
         if job.cancel.is_set():
             raise RuntimeError("cancelled")
@@ -467,10 +502,11 @@ def _retranscribe_worker(job: Job, video: str, start: float, end: float, opts: d
             o["initial_prompt"] = prompt
         o["condition_on_previous_text"] = False
         o["vad"] = False
-        job.progress(0.2, "重新识别…")
+        job.progress(0.2, tr("重新识别…", "Re-recognizing…"))
         res = asr.transcribe(wav, o, cancel=job.cancel)
         if res.get("fallback"):
-            job.log(f"未使用 GPU：{res['fallback']}")
+            job.log(tr("未使用 GPU：{fallback}", "GPU not used: {fallback}",
+                       fallback=res["fallback"]))
         span = e - s
         cues = []
         for c in res["cues"]:
@@ -484,7 +520,7 @@ def _retranscribe_worker(job: Job, video: str, start: float, end: float, opts: d
         text = "".join(c["text"] for c in cues).strip()
         job.done(text=text, cues=cues, start=s, end=e)
     except Exception as e:
-        job.error("已取消" if str(e) == "cancelled" else str(e))
+        job.error(tr("已取消", "Cancelled") if str(e) == "cancelled" else str(e))
     finally:
         try:
             if os.path.isfile(wav):
@@ -498,7 +534,7 @@ def start_retranscribe():
     data = request.get_json(force=True) or {}
     video = data.get("path") or ""
     if not os.path.isfile(video):
-        return jsonify({"ok": False, "error": "视频不存在"}), 400
+        return jsonify({"ok": False, "error": tr("视频不存在", "Video not found")}), 400
     opts = _opts_from(data)
     job = _start(
         _retranscribe_worker, video,
@@ -516,13 +552,14 @@ def _burn_worker(job: Job, video: str, cues: list, out: str, style: dict, biling
         with open(srt_path, "w", encoding="utf-8-sig") as f:
             f.write(subtitles.to_srt(cues, bilingual))
         info = media.probe(video)
-        job.progress(0.01, "开始合成…")
+        job.progress(0.01, tr("开始合成…", "Starting video compose…"))
         media.burn(video, srt_path, out, style, float(info.get("duration") or 0),
-                   progress=lambda p: job.progress(p, "合成中…"), cancel=job.cancel,
+                   progress=lambda p: job.progress(p, tr("合成中…", "Compositing…")),
+                   cancel=job.cancel,
                    soft=soft, log=job.log)
         job.done(path=out)
     except Exception as e:
-        job.error("已取消" if str(e) == "cancelled" else str(e))
+        job.error(tr("已取消", "Cancelled") if str(e) == "cancelled" else str(e))
     finally:
         try:
             os.remove(srt_path)
@@ -537,11 +574,11 @@ def start_burn():
     out = data.get("out") or ""
     cues = data.get("cues") or []
     if not os.path.isfile(video):
-        return jsonify({"ok": False, "error": "视频不存在"}), 400
+        return jsonify({"ok": False, "error": tr("视频不存在", "Video not found")}), 400
     if not cues:
-        return jsonify({"ok": False, "error": "没有字幕内容"}), 400
+        return jsonify({"ok": False, "error": tr("没有字幕内容", "No subtitle content")}), 400
     if not out:
-        return jsonify({"ok": False, "error": "请指定输出文件"}), 400
+        return jsonify({"ok": False, "error": tr("请指定输出文件", "Choose an output file")}), 400
     cfg = config.load()
     style = {**cfg.get("burn", {}), **(data.get("style") or {})}
     job = _start(_burn_worker, video, cues, out, style,
@@ -554,7 +591,9 @@ def import_subtitle():
     data = request.get_json(force=True) or {}
     path = data.get("path") or ""
     if not os.path.isfile(path):
-        return jsonify({"ok": False, "error": f"文件不存在: {path}"}), 400
+        return jsonify({"ok": False, "error": tr(
+            "文件不存在: {path}", "File not found: {path}", path=path,
+        )}), 400
     try:
         cues = subtitles.load_subtitle_file(path)
     except Exception as e:
@@ -569,7 +608,7 @@ def do_export():
     fmt = (data.get("format") or "srt").lower()
     out = data.get("path") or ""
     if not out:
-        return jsonify({"ok": False, "error": "请指定输出路径"}), 400
+        return jsonify({"ok": False, "error": tr("请指定输出路径", "Choose an output path")}), 400
     opts = dict(data.get("options") or {})
     if fmt == "docx":
         opts = {**config.load().get("docx", {}), **opts}
@@ -589,7 +628,7 @@ def _model_worker(job: Job, mid: str):
     try:
         def prog(stage, done, total):
             if stage != "download":
-                job.progress(1.0, "完成")
+                job.progress(1.0, tr("完成", "Done"))
                 return
             total = max(1, total)
             pct = min(1.0, done / total)
@@ -600,20 +639,29 @@ def _model_worker(job: Job, mid: str):
                 state["speed"] = inst if not state["speed"] else state["speed"] * 0.65 + inst * 0.35
                 state["t"], state["done"] = now, done
             speed = state["speed"]
-            text = f"下载中 {_mb(done):.0f} / {_mb(total):.0f} MB · {pct * 100:.0f}%"
+            text = tr("下载中 {done} / {total} MB · {pct}%",
+                      "Downloading {done} / {total} MB · {pct}%",
+                      done=f"{_mb(done):.0f}", total=f"{_mb(total):.0f}",
+                      pct=f"{pct * 100:.0f}")
             if speed > 0.05:
-                text += f" · {speed:.1f} MB/s"
+                text += tr(" · {speed} MB/s", " · {speed} MB/s", speed=f"{speed:.1f}")
                 left = (total - done) / 1048576.0 / speed
                 if 0 < left < 86400:
-                    text += f" · 剩余约 {left / 60:.0f} 分" if left >= 60 else f" · 剩余约 {left:.0f} 秒"
+                    if left >= 60:
+                        text += tr(" · 剩余约 {min} 分", " · about {min} min left",
+                                   min=f"{left / 60:.0f}")
+                    else:
+                        text += tr(" · 剩余约 {sec} 秒", " · about {sec} s left",
+                                   sec=f"{left:.0f}")
             job.progress(pct, text)
 
-        job.progress(0.01, "准备下载（解析文件列表）…")
-        job.log(f"开始下载模型 {mid}")
+        job.progress(0.01, tr("准备下载（解析文件列表）…",
+                              "Preparing download (resolving file list)…"))
+        job.log(tr("开始下载模型 {mid}", "Starting model download {mid}", mid=mid))
         path = models_registry.download(mid, prog, cancel=job.cancel)
         job.done(path=path)
     except Exception as e:
-        job.error("已取消" if str(e) == "cancelled" else str(e))
+        job.error(tr("已取消", "Cancelled") if str(e) == "cancelled" else str(e))
 
 
 @app.post("/api/jobs/model")
@@ -621,7 +669,7 @@ def start_model_download():
     data = request.get_json(force=True) or {}
     mid = data.get("id") or ""
     if not models_registry.by_id(mid):
-        return jsonify({"ok": False, "error": "未知模型"}), 400
+        return jsonify({"ok": False, "error": tr("未知模型", "Unknown model")}), 400
     job = _start(_model_worker, mid, kind="model")
     return jsonify({"ok": True, "job": job.id})
 
@@ -629,25 +677,28 @@ def start_model_download():
 def _cuda_worker(job: Job):
     try:
         if not gpu.status().get("driver"):
-            raise RuntimeError("未检测到 NVIDIA 显卡驱动")
-        job.progress(0.01, "准备下载 CUDA 运行库…")
+            raise RuntimeError(tr("未检测到 NVIDIA 显卡驱动", "No NVIDIA GPU driver detected"))
+        job.progress(0.01, tr("准备下载 CUDA 运行库…", "Preparing CUDA runtime download…"))
         st = gpu.install_cublas(
             progress=lambda p, text: job.progress(p, text),
             cancel=job.cancel,
             log=job.log,
         )
         if not st.get("ready"):
-            raise RuntimeError("CUDA 运行库安装后仍无法启用")
-        job.progress(1.0, "CUDA 运行库就绪")
+            raise RuntimeError(tr("CUDA 运行库安装后仍无法启用",
+                                  "CUDA runtime is still unavailable after installation"))
+        job.progress(1.0, tr("CUDA 运行库就绪", "CUDA runtime ready"))
         job.done(status=st)
     except Exception as e:
-        job.error("已取消" if str(e) == "cancelled" else str(e))
+        job.error(tr("已取消", "Cancelled") if str(e) == "cancelled" else str(e))
 
 
 @app.post("/api/jobs/cuda")
 def start_cuda_install():
     if not gpu.status().get("driver"):
-        return jsonify({"ok": False, "error": "未检测到 NVIDIA 显卡驱动"}), 400
+        return jsonify({"ok": False, "error": tr(
+            "未检测到 NVIDIA 显卡驱动", "No NVIDIA GPU driver detected",
+        )}), 400
     job = _start(_cuda_worker, kind="cuda")
     return jsonify({"ok": True, "job": job.id})
 
@@ -663,7 +714,8 @@ def _ai_worker(job: Job, cues: list, cfg: dict, mode: str, target: str, start: i
     try:
         result = ai_mod.process(
             cues, cfg, mode=mode, target_lang=target, start_index=start, end_index=end,
-            progress=lambda p, n, t: job.progress(p, f"AI 处理中 {n}/{t}"),
+            progress=lambda p, n, t: job.progress(
+                p, tr("AI 处理中 {n}/{t}", "AI processing {n}/{t}", n=n, t=t)),
             on_warn=lambda msg: job.log(msg, "warn"),
             context=config.load().get("initial_prompt") or "",
         )
@@ -679,7 +731,7 @@ def start_ai():
     cfg = {**config.load().get("ai", {}), **(data.get("ai") or {})}
     cues = data.get("cues") or []
     if not cues:
-        return jsonify({"ok": False, "error": "没有字幕"}), 400
+        return jsonify({"ok": False, "error": tr("没有字幕", "No subtitles")}), 400
     mode = data.get("mode") or "polish"
     job = _start(_ai_worker, cues, cfg, mode, data.get("target_lang") or "English",
                  int(data.get("start") or 0), int(data.get("end") if data.get("end") is not None else len(cues)),
@@ -691,14 +743,16 @@ def _compose_worker(job: Job, cues: list, cfg: dict):
     try:
         paras = ai_mod.compose(
             cues, cfg,
-            progress=lambda p, n, t: job.progress(max(0.02, p * 0.98), f"AI 整理中… {n}/{t} 段"),
+            progress=lambda p, n, t: job.progress(
+                max(0.02, p * 0.98),
+                tr("AI 整理中… {n}/{t} 段", "AI composing… {n}/{t} sections", n=n, t=t)),
             on_warn=lambda msg: job.log(msg, "warn"),
             context=config.load().get("initial_prompt") or "",
         )
         fixes = glossary.rules()
         paras = [glossary.apply(p, fixes) for p in paras]
         if not paras:
-            raise RuntimeError("AI 没有返回内容")
+            raise RuntimeError(tr("AI 没有返回内容", "AI returned no content"))
         job.done(paragraphs=paras, text="\n\n".join(paras), chars=sum(len(p) for p in paras))
     except Exception as e:
         job.error(str(e))
@@ -710,7 +764,7 @@ def start_compose():
     data = request.get_json(force=True) or {}
     cues = data.get("cues") or []
     if not cues:
-        return jsonify({"ok": False, "error": "没有字幕"}), 400
+        return jsonify({"ok": False, "error": tr("没有字幕", "No subtitles")}), 400
     cfg = {**config.load().get("ai", {}), **(data.get("ai") or {})}
     job = _start(_compose_worker, cues, cfg, kind="compose")
     return jsonify({"ok": True, "job": job.id})
@@ -742,7 +796,7 @@ def ai_models():
 def job_stream(job_id):
     job = JOBS.get(job_id)
     if not job:
-        return jsonify({"ok": False, "error": "job 不存在"}), 404
+        return jsonify({"ok": False, "error": tr("job 不存在", "Job not found")}), 404
     return _sse(job)
 
 
@@ -750,7 +804,7 @@ def job_stream(job_id):
 def job_cancel(job_id):
     job = JOBS.get(job_id)
     if not job:
-        return jsonify({"ok": False, "error": "job 不存在"}), 404
+        return jsonify({"ok": False, "error": tr("job 不存在", "Job not found")}), 404
     job.cancel.set()
     return jsonify({"ok": True})
 
@@ -808,7 +862,7 @@ def project_save():
     video = data.get("path") or ""
     project = data.get("project") or {}
     if not video:
-        return jsonify({"ok": False, "error": "缺少视频路径"}), 400
+        return jsonify({"ok": False, "error": tr("缺少视频路径", "Missing video path")}), 400
     dest = (data.get("dest") or "").strip()
     if dest:
         out = os.path.abspath(dest)
@@ -862,10 +916,10 @@ def project_restore():
     video = data.get("path") or ""
     name = os.path.basename(data.get("name") or "")
     if not video or not name:
-        return jsonify({"ok": False, "error": "缺少参数"}), 400
+        return jsonify({"ok": False, "error": tr("缺少参数", "Missing parameters")}), 400
     src = os.path.join(_history_dir(video), name)
     if not (name.startswith("backup_") and name.endswith(".json") and os.path.isfile(src)):
-        return jsonify({"ok": False, "error": "历史版本不存在"}), 404
+        return jsonify({"ok": False, "error": tr("历史版本不存在", "History version not found")}), 404
     try:
         with open(src, "r", encoding="utf-8") as f:
             project = json.load(f)
@@ -883,7 +937,9 @@ def project_restore():
 def cache_clear():
     with JOBS_LOCK:
         if any(not job.finished for job in JOBS.values()):
-            return jsonify({"ok": False, "error": "有任务正在运行，稍后再清理"}), 400
+            return jsonify({"ok": False, "error": tr(
+                "有任务正在运行，稍后再清理", "A job is running; try clearing again later",
+            )}), 400
     freed = 0
     try:
         for name in os.listdir(paths.TEMP_DIR):

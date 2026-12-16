@@ -29,6 +29,18 @@ const S = {
    这里只负责把设置面板的选择同步过去。 */
 
 const LANG_KEY = 'ssub.lang';
+const DOCX_FONT_EN = {
+  '微软雅黑': 'Microsoft YaHei',
+  '宋体': 'SimSun',
+  '黑体': 'SimHei',
+  '楷体': 'KaiTi',
+  '仿宋': 'FangSong',
+};
+
+function docxFontForDisplay(font) {
+  if (I18n.language !== 'en') return font;
+  return DOCX_FONT_EN[font] || font;
+}
 
 function readLang() {
   try {
@@ -66,7 +78,7 @@ function renderLanguageOptions() {
   for (const item of langs) {
     const o = document.createElement('option');
     o.value = item.code;
-    o.textContent = item.name || item.code;   // 语言名用各自的写法，不随界面语言翻译
+    o.textContent = t('localeName.' + item.code, item.name || item.code);
     o.title = item.code;
     sel.appendChild(o);
   }
@@ -102,11 +114,13 @@ function parseTime(text) {
 }
 
 async function api(path, body) {
-  const opt = body === undefined ? {} : {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  };
+  const headers = { 'X-UI-Lang': I18n.language };
+  const opt = { headers };
+  if (body !== undefined) {
+    opt.method = 'POST';
+    headers['Content-Type'] = 'application/json';
+    opt.body = JSON.stringify(body);
+  }
   const r = await fetch(path, opt);
   let data = null;
   try { data = await r.json(); } catch (e) { data = { ok: false, error: t('toast.serverNoResponse') }; }
@@ -1095,7 +1109,7 @@ function hideThumb() { clearTimeout(thumbTimer); $('#thumbPop').style.display = 
 
 async function openSubtitle(path) {
   if (!path) {
-    if (window.pywebview?.api?.open_subtitle) path = await window.pywebview.api.open_subtitle();
+    if (window.pywebview?.api?.open_subtitle) path = await window.pywebview.api.open_subtitle(I18n.language);
     else {
       const r = await api('/api/dialog', { kind: 'open_subs' });
       path = r.path || '';
@@ -1431,7 +1445,9 @@ async function loadProjectHistory() {
     const name = document.createElement('span');
     name.className = 'project-name';
     let when = String(item.time);
-    try { when = new Date(item.time * 1000).toLocaleString(); } catch (e) {}
+    try {
+      when = new Date(item.time * 1000).toLocaleString(I18n.language === 'en' ? 'en-US' : 'zh-CN');
+    } catch (e) {}
     name.textContent = when;
     const pathEl = document.createElement('span');
     pathEl.className = 'project-path';
@@ -1477,7 +1493,7 @@ async function restoreHistory(item) {
 
 async function pickProjectCopy() {
   if (window.pywebview?.api?.save_project) {
-    return await window.pywebview.api.save_project(baseName(), defaultDir());
+    return await window.pywebview.api.save_project(baseName(), defaultDir(), I18n.language);
   }
   const r = await api('/api/dialog', {
     kind: 'save', ext: 'ssub.json', name: `${baseName()}.ssub.json`, dir: defaultDir(),
@@ -1712,7 +1728,7 @@ async function batchAddFiles() {
   let paths = [];
   try {
     if (window.pywebview?.api?.open_batch_videos) {
-      paths = await window.pywebview.api.open_batch_videos();
+      paths = await window.pywebview.api.open_batch_videos(I18n.language);
     } else {
       const r = await api('/api/dialog', { kind: 'open_batch' });
       paths = r.paths || (r.path ? [r.path] : []);
@@ -2053,7 +2069,7 @@ async function doExport(openAfter) {
 
 async function pickSave(ext, name) {
   if (window.pywebview?.api?.save_as) {
-    return await window.pywebview.api.save_as(ext, name, S.cfg.output_dir || defaultDir());
+    return await window.pywebview.api.save_as(ext, name, S.cfg.output_dir || defaultDir(), I18n.language);
   }
   const r = await api('/api/dialog', { kind: 'save', ext, name: `${name}.${ext}`, dir: S.cfg.output_dir || defaultDir() });
   return r.path || '';
@@ -2316,7 +2332,7 @@ function fillSettings() {
   $('#cbSoft').checked = !!b.soft;
   const d = c.docx || {};
   $('#dxTitle').value = d.title || '';
-  $('#dxFont').value = d.font || '微软雅黑';
+  $('#dxFont').value = d.font ? docxFontForDisplay(d.font) : (I18n.language === 'en' ? 'Microsoft YaHei' : '微软雅黑');
   $('#dxSize').value = d.size || 12;
   $('#dxSpacing').value = d.line_spacing || 1.5;
   $('#dxTime').checked = !!d.with_time;
@@ -2417,7 +2433,8 @@ function renderModels() {
     row.className = 'model-row';
     const info = document.createElement('div');
     info.className = 'grow';
-    info.innerHTML = `<b>${m.id}</b> <span class="tag ${m.installed ? 'ok' : 'miss'}">${m.installed ? t('models.installed') : t('models.missing')}</span><br><span class="hint">${m.label}</span>`;
+  const label = I18n.language === 'en' ? (m.label_en || m.label) : m.label;
+  info.innerHTML = `<b>${m.id}</b> <span class="tag ${m.installed ? 'ok' : 'miss'}">${m.installed ? t('models.installed') : t('models.missing')}</span><br><span class="hint">${label}</span>`;
     const btn = document.createElement('button');
     btn.className = m.installed ? 'sm' : 'sm primary';
     btn.textContent = m.installed ? t('models.redownload') : t('models.download');
@@ -2589,7 +2606,7 @@ function syncEncoderOptions() {
 function bindUI() {
   $('#btnOpen').addEventListener('click', async () => {
     let path = '';
-    if (window.pywebview?.api?.open_video) path = await window.pywebview.api.open_video();
+    if (window.pywebview?.api?.open_video) path = await window.pywebview.api.open_video(I18n.language);
     else {
       const r = await api('/api/dialog', { kind: 'open' });
       path = r.path || '';

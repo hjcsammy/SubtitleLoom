@@ -4,6 +4,8 @@ import re
 
 import requests
 
+from .i18n import tr
+
 SYSTEM_POLISH = (
     "你是专业的中文/英文语音转写字幕校对员。用户会给你若干条带编号的字幕文本，"
     "这些文本来自自动语音识别，可能包含同音错字、专有名词错误、数字错误或缺失标点。"
@@ -53,7 +55,8 @@ def _system_prompt(mode: str, context: str) -> str:
 def _root(cfg: dict) -> str:
     base = (cfg.get("base_url") or "").strip().rstrip("/")
     if not base:
-        raise AIError("未配置 AI 接口地址（设置 → AI 接口）")
+        raise AIError(tr("未配置 AI 接口地址（设置 → AI 接口）",
+                         "No AI endpoint URL configured (Settings → AI API)"))
     return base
 
 
@@ -91,26 +94,32 @@ def _server_detail(r) -> str:
 
 
 _HTTP_HINT = {
-    400: "请求被拒绝（400）：多半是模型名不在这个接口的可用列表里",
-    401: "鉴权失败（401）：API Key 无效或过期",
-    402: "余额不足（402）：去服务商后台充值",
-    403: "没有权限（403）：检查 Key 的权限 / 实名状态",
-    404: "接口不存在（404）：base_url 可能填错了",
-    429: "请求太频繁（429）：稍等重试，或把批量调小",
+    400: ("请求被拒绝（400）：多半是模型名不在这个接口的可用列表里",
+          "Request rejected (400): the model name is probably not offered by this endpoint"),
+    401: ("鉴权失败（401）：API Key 无效或过期", "Authentication failed (401): the API key is invalid or expired"),
+    402: ("余额不足（402）：去服务商后台充值", "Insufficient balance (402): top up in the provider's dashboard"),
+    403: ("没有权限（403）：检查 Key 的权限 / 实名状态",
+          "Permission denied (403): check the key's permissions and verification status"),
+    404: ("接口不存在（404）：base_url 可能填错了", "Endpoint not found (404): base_url may be wrong"),
+    429: ("请求太频繁（429）：稍等重试，或把批量调小",
+          "Too many requests (429): wait and retry, or lower the batch size"),
 }
 
 
 def _http_error(r, url: str) -> AIError:
-    hint = _HTTP_HINT.get(r.status_code, f"接口返回 {r.status_code}")
+    hint = tr(*_HTTP_HINT[r.status_code]) if r.status_code in _HTTP_HINT else tr(
+        "接口返回 {status}", "Endpoint returned {status}", status=r.status_code)
     detail = _server_detail(r)
     if r.status_code == 401:
         if "bearer sk-" in detail.lower():
-            hint = "接口只接受 sk- 开头的密钥（Authorization: Bearer sk-…），当前值格式不对"
+            hint = tr("接口只接受 sk- 开头的密钥（Authorization: Bearer sk-…），当前值格式不对",
+                      "This endpoint only accepts keys starting with sk- (Authorization: Bearer sk-…); the current value is invalid")
         else:
-            hint += "。提示：控制台里显示的 UUID 往往只是 Key ID，真正的密钥形如 sk-xxxxxxxx"
-    msg = f"{hint}\n地址：{url}"
+            hint += tr("。提示：控制台里显示的 UUID 往往只是 Key ID，真正的密钥形如 sk-xxxxxxxx",
+                       ". Tip: a UUID shown in the dashboard is often just the key ID; the actual key looks like sk-xxxxxxxx")
+    msg = hint + "\n" + tr("地址：{url}", "URL: {url}", url=url)
     if detail:
-        msg += f"\n服务端返回：{detail}"
+        msg += "\n" + tr("服务端返回：{detail}", "Server response: {detail}", detail=detail)
     return AIError(msg)
 
 
@@ -118,7 +127,8 @@ def chat(cfg: dict, messages: list, temperature: float | None = None, max_tokens
          retry_smaller: bool = True) -> str:
     key = (cfg.get("api_key") or "").strip()
     if not key:
-        raise AIError("未配置 API Key（设置 → AI 接口）")
+        raise AIError(tr("未配置 API Key（设置 → AI 接口）",
+                         "No API key configured (Settings → AI API)"))
     payload = {
         "model": cfg.get("model") or "deepseek-chat",
         "messages": messages,
@@ -131,13 +141,18 @@ def chat(cfg: dict, messages: list, temperature: float | None = None, max_tokens
     try:
         r = requests.post(url, json=payload, headers=headers, timeout=180)
     except requests.exceptions.SSLError as e:
-        raise AIError(f"证书校验失败，地址可能不对或代理有中间人证书\n地址：{url}\n{e}")
+        raise AIError(tr("证书校验失败，地址可能不对或代理有中间人证书\n地址：{url}\n{err}",
+                         "Certificate verification failed; the URL may be wrong or a proxy may be intercepting TLS\nURL: {url}\n{err}",
+                         url=url, err=e))
     except requests.exceptions.Timeout:
-        raise AIError(f"请求超时（180 秒）：{url}")
+        raise AIError(tr("请求超时（180 秒）：{url}", "Request timed out (180 s): {url}", url=url))
     except requests.exceptions.ConnectionError as e:
-        raise AIError(f"连不上接口，检查地址、网络或代理\n地址：{url}\n{e}")
+        raise AIError(tr("连不上接口，检查地址、网络或代理\n地址：{url}\n{err}",
+                         "Cannot reach the endpoint; check the URL, network or proxy\nURL: {url}\n{err}",
+                         url=url, err=e))
     except requests.RequestException as e:
-        raise AIError(f"请求失败：{e}\n地址：{url}")
+        raise AIError(tr("请求失败：{err}\n地址：{url}", "Request failed: {err}\nURL: {url}",
+                         err=e, url=url))
     if r.status_code >= 400:
         detail = _server_detail(r)
         # 有的服务商把 max_tokens 上限压得很低，自动退回 4096 再试一次
@@ -150,15 +165,22 @@ def chat(cfg: dict, messages: list, temperature: float | None = None, max_tokens
         message = choice.get("message") or {}
         content = message.get("content") or ""
     except Exception:
-        raise AIError(f"返回格式异常（不是 OpenAI 兼容的 chat/completions 响应）\n地址：{url}\n{r.text[:300]}")
+        raise AIError(tr("返回格式异常（不是 OpenAI 兼容的 chat/completions 响应）\n地址：{url}\n{body}",
+                         "Unexpected response format (not an OpenAI-compatible chat/completions response)\nURL: {url}\n{body}",
+                         url=url, body=r.text[:300]))
     if choice.get("finish_reason") == "length":
         raise AITruncated(
-            f"输出被 token 上限截断（max_tokens={max_tokens}）。推理模型会先花 token 思考"
-            f"（本次推理 {((data.get('usage') or {}).get('completion_tokens_details') or {}).get('reasoning_tokens')}），"
-            "所以要给它更小的批次或更大的上限"
+            tr("输出被 token 上限截断（max_tokens={max_tokens}）。推理模型会先花 token 思考"
+               "（本次推理 {reasoning}），所以要给它更小的批次或更大的上限",
+               "Output hit the token cap (max_tokens={max_tokens}). Reasoning models spend tokens thinking first "
+               "(this run used {reasoning}), so use a smaller batch or a larger limit",
+               max_tokens=max_tokens,
+               reasoning=((data.get('usage') or {}).get('completion_tokens_details') or {}).get('reasoning_tokens'))
         )
     if not content.strip():
-        raise AITruncated(f"模型没有输出正文（可能全用在推理上了，max_tokens={max_tokens}）")
+        raise AITruncated(tr("模型没有输出正文（可能全用在推理上了，max_tokens={max_tokens}）",
+                             "The model produced no content (it may have spent its budget reasoning, max_tokens={max_tokens})",
+                             max_tokens=max_tokens))
     return content
 
 
@@ -166,20 +188,24 @@ def list_models(cfg: dict) -> list:
     """Ask the endpoint for its model ids (GET /models); most compatible servers support it."""
     key = (cfg.get("api_key") or "").strip()
     if not key:
-        raise AIError("未配置 API Key（设置 → AI 接口）")
+        raise AIError(tr("未配置 API Key（设置 → AI 接口）",
+                         "No API key configured (Settings → AI API)"))
     url = models_url(cfg)
     try:
         r = requests.get(url, headers={"Authorization": f"Bearer {key}"}, timeout=30)
     except requests.exceptions.Timeout:
-        raise AIError(f"获取模型超时（30 秒）：{url}")
+        raise AIError(tr("获取模型超时（30 秒）：{url}", "Timed out fetching models (30 s): {url}", url=url))
     except requests.RequestException as e:
-        raise AIError(f"连不上接口，检查地址、网络或代理\n地址：{url}\n{e}")
+        raise AIError(tr("连不上接口，检查地址、网络或代理\n地址：{url}\n{err}",
+                         "Cannot reach the endpoint; check the URL, network or proxy\nURL: {url}\n{err}",
+                         url=url, err=e))
     if r.status_code >= 400:
         raise AIError(_http_error(r, url))
     try:
         data = r.json()
     except Exception:
-        raise AIError(f"返回的不是 JSON\n地址：{url}\n{r.text[:300]}")
+        raise AIError(tr("返回的不是 JSON\n地址：{url}\n{body}", "Response is not JSON\nURL: {url}\n{body}",
+                         url=url, body=r.text[:300]))
     items = data.get("data") or data.get("models") or []
     ids = []
     for it in items:
@@ -191,7 +217,8 @@ def list_models(cfg: dict) -> list:
                 ids.append(str(mid))
     ids = sorted(dict.fromkeys(ids))
     if not ids:
-        raise AIError(f"接口没有返回模型列表（可能不支持 /models）\n地址：{url}")
+        raise AIError(tr("接口没有返回模型列表（可能不支持 /models）\n地址：{url}",
+                         "The endpoint returned no model list (it may not support /models)\nURL: {url}", url=url))
     return ids
 
 
@@ -218,7 +245,8 @@ def _parse_items(text: str) -> dict:
             except Exception:
                 continue
         if not items:
-            raise AIError(f"无法解析 AI 返回: {text[:300]}")
+            raise AIError(tr("无法解析 AI 返回: {text}", "Could not parse the AI response: {text}",
+                             text=text[:300]))
     out = {}
     for it in items:
         try:
@@ -278,7 +306,7 @@ def process(cues: list, cfg: dict, mode: str = "polish", target_lang: str = "Eng
             try:
                 items = _parse_items(raw)
                 if not items:
-                    raise AIError("AI 未返回有效条目")
+                    raise AIError(tr("AI 未返回有效条目", "AI returned no valid items"))
             except AIError as e:
                 last_err = e
                 if attempt >= 1:
@@ -298,7 +326,8 @@ def process(cues: list, cfg: dict, mode: str = "polish", target_lang: str = "Eng
             run(idxs[:mid])
             run(idxs[mid:])
         elif on_warn:
-            on_warn(f"第 {idxs[0] + 1} 条处理失败：{last_err}")
+            on_warn(tr("第 {n} 条处理失败：{err}", "Item {n} failed: {err}",
+                       n=idxs[0] + 1, err=last_err))
 
     for n, chunk in enumerate(chunks, 1):
         run(chunk)
@@ -388,13 +417,14 @@ def compose(cues: list, cfg: dict, start_index: int = 0, end_index: int | None =
             if raw.strip():
                 paragraphs.extend(_split_paragraphs(raw))
                 return
-            last_err = AIError("AI 返回了空内容")
+            last_err = AIError(tr("AI 返回了空内容", "AI returned empty content"))
         if len(idxs) > 1:
             mid = len(idxs) // 2
             run(idxs[:mid])
             run(idxs[mid:])
         elif on_warn:
-            on_warn(f"第 {idxs[0] + 1} 条附近整理失败：{last_err}")
+            on_warn(tr("第 {n} 条附近整理失败：{err}", "Composing failed near item {n}: {err}",
+                       n=idxs[0] + 1, err=last_err))
 
     for n, chunk in enumerate(chunks, 1):
         run(chunk)

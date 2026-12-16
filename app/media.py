@@ -6,6 +6,7 @@ import subprocess
 import threading
 
 from . import paths
+from .i18n import tr
 
 
 def _run(cmd, timeout=120):
@@ -209,14 +210,16 @@ def burn(video: str, srt_path: str, out_path: str, style: dict, duration: float,
     vf = f"subtitles={rel}:force_style='{style_str}'"
     candidates = encoder_order(style.get("encoder") or "auto")
     if not candidates:
-        raise RuntimeError("ffmpeg 没有可用的 H.264 编码器")
+        raise RuntimeError(tr("ffmpeg 没有可用的 H.264 编码器",
+                              "No usable H.264 encoder in ffmpeg"))
     errors = []
     for idx, encoder in enumerate(candidates):
         if log:
             if encoder == "libx264":
-                log("视频编码器：CPU (libx264)")
+                log(tr("视频编码器：CPU (libx264)", "Video encoder: CPU (libx264)"))
             else:
-                log(f"视频编码器：{encoder}（硬件加速）")
+                log(tr("视频编码器：{encoder}（硬件加速）",
+                       "Video encoder: {encoder} (hardware acceleration)", encoder=encoder))
         cmd = [
             paths.ffmpeg_path(), "-v", "error", "-y", "-i", video,
             "-vf", vf,
@@ -253,7 +256,7 @@ def burn(video: str, srt_path: str, out_path: str, style: dict, duration: float,
                 progress(1.0)
             return out_path
         err = (proc.stderr.read() or b"").decode("utf-8", "replace") if proc.stderr else ""
-        errors.append(f"{encoder}: {err[:800] or 'ffmpeg 合成失败'}")
+        errors.append(f"{encoder}: {err[:800] or tr('ffmpeg 合成失败', 'ffmpeg compose failed')}")
         if cancel is not None and cancel.is_set():
             raise RuntimeError("cancelled")
         try:
@@ -262,8 +265,9 @@ def burn(video: str, srt_path: str, out_path: str, style: dict, duration: float,
         except Exception:
             pass
         if idx + 1 < len(candidates) and log:
-            log(f"{encoder} 不可用，改用 {candidates[idx + 1]}")
-    raise RuntimeError("\n".join(errors)[-2000:] or "ffmpeg 合成失败")
+            log(tr("{encoder} 不可用，改用 {next}", "{encoder} unavailable; switching to {next}",
+                   encoder=encoder, next=candidates[idx + 1]))
+    raise RuntimeError("\n".join(errors)[-2000:] or tr("ffmpeg 合成失败", "ffmpeg compose failed"))
 
 
 def concat_clip(video: str, out_path: str, start: float, end: float) -> str:
@@ -326,7 +330,8 @@ def waveform(path: str, rate: int = 100) -> bytes:
         proc.kill()
         raise
     if code != 0:
-        raise RuntimeError((err or b"").decode("utf-8", "replace")[:2000] or "无法读取音频波形")
+        raise RuntimeError((err or b"").decode("utf-8", "replace")[:2000]
+                           or tr("无法读取音频波形", "Unable to read the audio waveform"))
     if not chunks:
         return b""
     vals = np.concatenate(chunks)

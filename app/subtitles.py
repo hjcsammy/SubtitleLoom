@@ -3,6 +3,8 @@ import json
 import os
 import re
 
+from .i18n import tr
+
 PUNCT = "，。；：！？、,.;:!?"
 
 
@@ -22,7 +24,7 @@ def parse_ts(text: str) -> float:
     text = text.strip().replace(",", ".")
     m = re.match(r"^(\d+):(\d+):(\d+)(?:\.(\d+))?$", text)
     if not m:
-        raise ValueError(f"时间格式错误: {text}")
+        raise ValueError(tr("时间格式错误: {text}", "Invalid time format: {text}", text=text))
     h, mi, s, frac = m.groups()
     return int(h) * 3600 + int(mi) * 60 + int(s) + (int((frac or "0").ljust(3, "0")[:3]) / 1000.0)
 
@@ -201,7 +203,7 @@ def export(cues: list, path: str, fmt: str, opts: dict | None = None) -> str:
         with open(path, "w", encoding="utf-8") as f:
             f.write(to_ass(cues, opts.get("style") or {}, bilingual))
     else:
-        raise ValueError(f"不支持的格式: {fmt}")
+        raise ValueError(tr("不支持的格式: {fmt}", "Unsupported format: {fmt}", fmt=fmt))
     return path
 
 
@@ -366,5 +368,5 @@ def load_subtitle_file(path: str) -> list:
         except UnicodeDecodeError:
             continue
     if raw is None:
-        raise RuntimeError("无法识别字幕文件编码")
+        raise RuntimeError(tr("无法识别字幕文件编码", "Could not detect the subtitle file encoding"))
     return parse_subtitle(raw)

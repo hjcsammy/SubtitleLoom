@@ -7,6 +7,7 @@ import time
 import zipfile
 
 from . import paths
+from .i18n import tr
 
 
 CUDA_DIR = os.path.join(paths.DATA_DIR, "cuda")
@@ -128,7 +129,8 @@ def _wheel_info() -> tuple:
         name = item.get("filename") or ""
         if name.endswith(".whl") and "win_amd64" in name:
             return item.get("url"), name, int(item.get("size") or 0), str((item.get("digests") or {}).get("sha256") or "")
-    raise RuntimeError("找不到 Windows 版 cuBLAS 运行库")
+    raise RuntimeError(tr("找不到 Windows 版 cuBLAS 运行库",
+                          "Could not find the Windows cuBLAS runtime package"))
 
 
 def _report(progress, value, text):
@@ -175,18 +177,23 @@ def _download(url, dest, size, sha, progress, cancel, log):
                         if size and downloaded - last >= 8 * 1024 * 1024:
                             last = downloaded
                             _report(progress, 0.02 + 0.78 * min(1.0, downloaded / size),
-                                    f"下载 cuBLAS {downloaded / 1048576:.0f} / {size / 1048576:.0f} MB")
+                                    tr("下载 cuBLAS {done} / {total} MB",
+                                       "Downloading cuBLAS {done} / {total} MB",
+                                       done=f"{downloaded / 1048576:.0f}",
+                                       total=f"{size / 1048576:.0f}"))
             if not size or downloaded >= size:
                 break
             if attempt == 4:
-                raise RuntimeError("下载不完整")
+                raise RuntimeError(tr("下载不完整", "Incomplete download"))
         except Exception as exc:
             if cancel is not None and cancel.is_set():
                 raise RuntimeError("cancelled")
             if attempt == 4:
-                raise RuntimeError(f"下载 cuBLAS 失败：{exc}")
+                raise RuntimeError(tr("下载 cuBLAS 失败：{err}", "cuBLAS download failed: {err}", err=exc))
             if log:
-                log(f"下载中断，正在重试（{attempt}/4）：{exc}")
+                log(tr("下载中断，正在重试（{attempt}/4）：{err}",
+                       "Download interrupted; retrying ({attempt}/4): {err}",
+                       attempt=attempt, err=exc))
             time.sleep(1)
     if sha:
         digest = hashlib.sha256()
@@ -198,7 +205,8 @@ def _download(url, dest, size, sha, progress, cancel, log):
                 os.remove(dest)
             except Exception:
                 pass
-            raise RuntimeError("CUDA 运行库下载校验失败，请重试")
+            raise RuntimeError(tr("CUDA 运行库下载校验失败，请重试",
+                                  "CUDA runtime download failed verification; try again"))
 
 
 def install_cublas(progress=None, cancel=None, log=None, wheel_path=None) -> dict:
@@ -211,15 +219,16 @@ def install_cublas(progress=None, cancel=None, log=None, wheel_path=None) -> dic
     if wheel_path and os.path.isfile(wheel_path):
         wheel = wheel_path
     else:
-        _report(progress, 0.01, "获取 CUDA 运行库下载地址…")
+        _report(progress, 0.01, tr("获取 CUDA 运行库下载地址…", "Resolving CUDA runtime download URL…"))
         url, name, size, sha = _wheel_info()
         if log:
-            log(f"下载 {name}（{size / 1048576:.0f} MB）")
+            log(tr("下载 {name}（{size} MB）", "Downloading {name} ({size} MB)",
+                   name=name, size=f"{size / 1048576:.0f}"))
         wheel = os.path.join(paths.TEMP_DIR, name)
         downloaded_file = wheel
-        _report(progress, 0.02, "开始下载 cuBLAS…")
+        _report(progress, 0.02, tr("开始下载 cuBLAS…", "Starting cuBLAS download…"))
         _download(url, wheel, size, sha, progress, cancel, log)
-    _report(progress, 0.84, "解压 CUDA 运行库…")
+    _report(progress, 0.84, tr("解压 CUDA 运行库…", "Extracting CUDA runtime…"))
     wanted = {name for _group, name in REQUIRED_LIBS}
     extracted = set()
     try:
@@ -234,7 +243,8 @@ def install_cublas(progress=None, cancel=None, log=None, wheel_path=None) -> dic
                     shutil.copyfileobj(src, dst, length=8 * 1024 * 1024)
                 os.replace(part, dest)
                 extracted.add(os.path.basename(name))
-                _report(progress, 0.85 + 0.13 * (idx + 1) / max(1, len(names)), f"解压 {os.path.basename(name)}…")
+                _report(progress, 0.85 + 0.13 * (idx + 1) / max(1, len(names)),
+                        tr("解压 {name}…", "Extracting {name}…", name=os.path.basename(name)))
     finally:
         if downloaded_file:
             try:
@@ -243,7 +253,7 @@ def install_cublas(progress=None, cancel=None, log=None, wheel_path=None) -> dic
                 pass
     missing = [name for name in wanted if name not in extracted]
     if missing:
-        raise RuntimeError("CUDA 运行库压缩包缺少：" + ", ".join(missing))
+        raise RuntimeError(tr("CUDA 运行库压缩包缺少：", "CUDA runtime archive is missing: ") + ", ".join(missing))
     activate()
-    _report(progress, 0.99, "CUDA 运行库已解压")
+    _report(progress, 0.99, tr("CUDA 运行库已解压", "CUDA runtime extracted"))
     return status()

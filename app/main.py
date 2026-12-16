@@ -148,6 +148,31 @@ def spawn_engine(port: int) -> subprocess.Popen | None:
     return proc
 
 
+def _dialog_file_types(lang: str = "zh-Hans", kind: str = "all") -> tuple:
+    """File filters for the native dialogs, following the UI language."""
+    en = str(lang or "").strip().lower().startswith("en")
+    all_label = "All files (*.*)" if en else "所有文件 (*.*)"
+    media = (
+        "Media files (*.mp4;*.mkv;*.mov;*.avi;*.flv;*.wmv;*.ts;*.m4v;*.webm;*.mp3;*.wav;*.m4a)"
+        if en else
+        "媒体文件 (*.mp4;*.mkv;*.mov;*.avi;*.flv;*.wmv;*.ts;*.m4v;*.webm;*.mp3;*.wav;*.m4a)"
+    )
+    subtitle = (
+        "Subtitle files (*.srt;*.vtt;*.ass;*.ssa;*.txt;*.json)"
+        if en else "字幕文件 (*.srt;*.vtt;*.ass;*.ssa;*.txt;*.json)"
+    )
+    project = (
+        "SubtitleLoom project (*.ssub.json)" if en else "SubtitleLoom 项目 (*.ssub.json)"
+    )
+    if kind == "media":
+        return (media, all_label)
+    if kind == "subtitle":
+        return (subtitle, all_label)
+    if kind == "project":
+        return (project, all_label)
+    return (all_label,)
+
+
 class Bridge:
     """Exposed to JS as window.pywebview.api.*
 
@@ -162,39 +187,33 @@ class Bridge:
     def __init__(self):
         self._window = None
 
-    def open_video(self):
+    def open_video(self, lang="zh-Hans"):
         import webview
 
         res = self._window.create_file_dialog(
             webview.OPEN_DIALOG,
             allow_multiple=False,
-            file_types=(
-                "媒体文件 (*.mp4;*.mkv;*.mov;*.avi;*.flv;*.wmv;*.ts;*.m4v;*.webm;*.mp3;*.wav;*.m4a)",
-                "所有文件 (*.*)",
-            ),
+            file_types=_dialog_file_types(lang, "media"),
         )
         return res[0] if res else ""
 
-    def open_subtitle(self):
+    def open_subtitle(self, lang="zh-Hans"):
         import webview
 
         res = self._window.create_file_dialog(
             webview.OPEN_DIALOG,
             allow_multiple=False,
-            file_types=("字幕文件 (*.srt;*.vtt;*.ass;*.ssa;*.txt;*.json)", "所有文件 (*.*)"),
+            file_types=_dialog_file_types(lang, "subtitle"),
         )
         return res[0] if res else ""
 
-    def open_batch_videos(self):
+    def open_batch_videos(self, lang="zh-Hans"):
         import webview
 
         res = self._window.create_file_dialog(
             webview.OPEN_DIALOG,
             allow_multiple=True,
-            file_types=(
-                "媒体文件 (*.mp4;*.mkv;*.mov;*.avi;*.flv;*.wmv;*.ts;*.m4v;*.webm;*.mp3;*.wav;*.m4a)",
-                "所有文件 (*.*)",
-            ),
+            file_types=_dialog_file_types(lang, "media"),
         )
         if not res:
             return []
@@ -202,27 +221,30 @@ class Bridge:
             return [res]
         return list(res)
 
-    def save_as(self, ext="srt", name="", directory=""):
+    def save_as(self, ext="srt", name="", directory="", lang="zh-Hans"):
         import webview
 
         res = self._window.create_file_dialog(
             webview.SAVE_DIALOG,
             directory=directory or "",
             save_filename=name or f"subtitle.{ext}",
-            file_types=(f"*.{ext}", "所有文件 (*.*)") if ext else ("所有文件 (*.*)",),
+            file_types=(
+                (f"*.{ext}", _dialog_file_types(lang, "all")[0])
+                if ext else (_dialog_file_types(lang, "all")[0],)
+            ),
         )
         if not res:
             return ""
         return res if isinstance(res, str) else res[0]
 
-    def save_project(self, name="", directory=""):
+    def save_project(self, name="", directory="", lang="zh-Hans"):
         import webview
 
         res = self._window.create_file_dialog(
             webview.SAVE_DIALOG,
             directory=directory or "",
             save_filename=(name or "subtitle") + ".ssub.json",
-            file_types=("SubtitleLoom 项目 (*.ssub.json)", "所有文件 (*.*)"),
+            file_types=_dialog_file_types(lang, "project"),
         )
         if not res:
             return ""

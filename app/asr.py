@@ -4,6 +4,7 @@ import re
 import threading
 
 from . import glossary, gpu, paths
+from .i18n import tr
 
 _MODELS = {}
 _MODEL_INFO = {}
@@ -65,7 +66,7 @@ def _load_model_with_info(model_id: str, compute_type: str = "int8", cpu_threads
 
     path = os.path.join(paths.MODELS_DIR, model_id)
     if not os.path.isfile(os.path.join(path, "model.bin")):
-        raise RuntimeError(f"模型未安装: {model_id}")
+        raise RuntimeError(tr("模型未安装: {mid}", "Model not installed: {mid}", mid=model_id))
     if not cpu_threads or cpu_threads <= 0:
         cpu_threads = max(4, min(16, (os.cpu_count() or 8)))
 
@@ -77,13 +78,13 @@ def _load_model_with_info(model_id: str, compute_type: str = "int8", cpu_threads
     elif not status["driver"]:
         dev = "cpu"
         if requested == "cuda":
-            fallback = "未检测到 NVIDIA 显卡驱动"
+            fallback = tr("未检测到 NVIDIA 显卡驱动", "No NVIDIA GPU driver detected")
     elif not status["ready"]:
         dev = "cpu"
         if status["missing"]:
-            fallback = "缺少 CUDA 运行库：" + " / ".join(status["missing"])
+            fallback = tr("缺少 CUDA 运行库：", "Missing CUDA runtime: ") + " / ".join(status["missing"])
         else:
-            fallback = "未检测到可用的 CUDA 运行库"
+            fallback = tr("未检测到可用的 CUDA 运行库", "No usable CUDA runtime detected")
     else:
         dev = "cuda"
     ctype = compute_type
@@ -103,8 +104,9 @@ def _load_model_with_info(model_id: str, compute_type: str = "int8", cpu_threads
         m = WhisperModel(path, device=dev, compute_type=ctype, cpu_threads=cpu_threads)
     except Exception as e:
         if dev == "cuda":
-            reason = f"CUDA 初始化失败：{type(e).__name__}: {e}"
-            fallback = (fallback + "；" + reason) if fallback else reason
+            reason = tr("CUDA 初始化失败：{type}: {err}", "CUDA initialization failed: {type}: {err}",
+                        type=type(e).__name__, err=e)
+            fallback = (fallback + tr("；", "; ") + reason) if fallback else reason
             m = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
             dev, ctype = "cpu", "int8"
         else:

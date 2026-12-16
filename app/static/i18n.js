@@ -53,7 +53,9 @@ const I18n = (() => {
 
   async function load(lang) {
     const q = lang ? `?lang=${encodeURIComponent(lang)}` : '';
-    const r = await fetch(`/api/text${q}`);
+    const r = await fetch(`/api/text${q}`, {
+      headers: { 'X-UI-Lang': lang || language },
+    });
     const payload = await r.json();
     apply(payload);
     return payload;

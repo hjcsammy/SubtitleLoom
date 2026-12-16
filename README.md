@@ -161,7 +161,7 @@ python -m venv .venv
 
 简体中文 / English（文案由后端下发，加语言只需加一个 JSON）；深色 / 浅色 / **跟随系统**，
 首帧即生效不闪屏；卡片式界面，按钮有悬浮 / 点击反馈和涟漪，弹窗、提示、标签页带进出场动效
-（遵守系统的「减少动态效果」设置）；窗口或浏览器两种模式。
+（遵守系统的「减少动态效果」设置）；任务进度、日志、后端提示和系统文件对话框里的筛选项也会跟随界面语言切换；窗口或浏览器两种模式。
 
 ## 速度参考
 
@@ -268,9 +268,10 @@ tools/
   smoke.py           HTTP 冒烟测试
   make_icon.py       生成图标
 tests/
-  test_subtitles.py  字幕解析 / 导出单元测试
-  test_media.py      媒体超时与编码器选择测试
-  test_projects.py   工程历史备份与恢复测试
+test_subtitles.py  字幕解析 / 导出单元测试
+test_media.py      媒体超时与编码器选择测试
+test_projects.py   工程历史备份与恢复测试
+test_i18n.py       后端消息语言切换测试
 dev.cmd              源码快速启动
 build.ps1            一键打包
 ```

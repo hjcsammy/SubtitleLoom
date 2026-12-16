@@ -167,7 +167,8 @@ The key stays in `data\settings.json` on your machine.
 
 Chinese and English (strings are served by the backend — adding a language is one JSON file);
 dark / light / **follow-system** themes applied before first paint; a card-based UI with hover/press feedback,
-button ripples, and animated dialogs, toasts and tabs (respects reduced-motion); desktop window or browser mode.
+button ripples, and animated dialogs, toasts and tabs (respects reduced-motion); live job progress/logs, backend errors
+and native file dialog filter labels follow the selected language; desktop window or browser mode.
 
 ## Performance
 
@@ -232,9 +233,10 @@ app/
   static/            index.html · app.js · timeline.js · i18n.js · theme.js · style.css
   locales/           zh-Hans.json · en.json
 tests/
-  test_subtitles.py  subtitle parsing / export unit tests
-  test_media.py      media timeout and encoder selection tests
-  test_projects.py   project history backup/restore tests
+test_subtitles.py  subtitle parsing / export unit tests
+test_media.py      media timeout and encoder selection tests
+test_projects.py   project history backup/restore tests
+test_i18n.py       backend message language switching tests
 tools/smoke.py       HTTP smoke test
 dev.cmd              quick start from source
 build.ps1            one-click packaging

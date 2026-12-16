@@ -10,6 +10,7 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from . import paths
+from .i18n import tr
 
 MODELSCOPE_API = "https://www.modelscope.cn/api/v1/models/{repo}/repo/files?Revision=master"
 MODELSCOPE_FILE = "https://www.modelscope.cn/api/v1/models/{repo}/repo?Revision=master&FilePath={path}"
@@ -26,14 +27,15 @@ _session.mount("https://", HTTPAdapter(pool_connections=8, pool_maxsize=32))
 _session.mount("http://", HTTPAdapter(pool_connections=8, pool_maxsize=32))
 
 CATALOG = [
-    {"id": "tiny", "label": "Tiny · 75MB · 最快，质量一般", "repo": "pengzhendong/faster-whisper-tiny", "hf": "Systran/faster-whisper-tiny", "mb": 72},
-    {"id": "base", "label": "Base · 140MB · 快", "repo": "pengzhendong/faster-whisper-base", "hf": "Systran/faster-whisper-base", "mb": 138},
-    {"id": "small", "label": "Small · 460MB · 均衡", "repo": "pengzhendong/faster-whisper-small", "hf": "Systran/faster-whisper-small", "mb": 461},
-    {"id": "medium", "label": "Medium · 1.5GB · 质量好", "repo": "pengzhendong/faster-whisper-medium", "hf": "Systran/faster-whisper-medium", "mb": 1457},
+    {"id": "tiny", "label": "Tiny · 75MB · 最快，质量一般", "label_en": "Tiny · 75MB · Fastest, basic quality", "repo": "pengzhendong/faster-whisper-tiny", "hf": "Systran/faster-whisper-tiny", "mb": 72},
+    {"id": "base", "label": "Base · 140MB · 快", "label_en": "Base · 140MB · Fast", "repo": "pengzhendong/faster-whisper-base", "hf": "Systran/faster-whisper-base", "mb": 138},
+    {"id": "small", "label": "Small · 460MB · 均衡", "label_en": "Small · 460MB · Balanced", "repo": "pengzhendong/faster-whisper-small", "hf": "Systran/faster-whisper-small", "mb": 461},
+    {"id": "medium", "label": "Medium · 1.5GB · 质量好", "label_en": "Medium · 1.5GB · Good quality", "repo": "pengzhendong/faster-whisper-medium", "hf": "Systran/faster-whisper-medium", "mb": 1457},
     {"id": "large-v3-turbo", "label": "Large-v3 Turbo · 1.6GB · 比 Medium 更快更准（推荐）",
+     "label_en": "Large-v3 Turbo · 1.6GB · Faster and more accurate than Medium (recommended)",
      "repo": "pengzhendong/faster-whisper-large-v3-turbo",
      "hf": "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "mb": 1543},
-    {"id": "large-v3", "label": "Large-v3 · 2.9GB · 质量最好（推荐）", "repo": "keepitsimple/faster-whisper-large-v3", "hf": "Systran/faster-whisper-large-v3", "mb": 2944},
+    {"id": "large-v3", "label": "Large-v3 · 2.9GB · 质量最好（推荐）", "label_en": "Large-v3 · 2.9GB · Best quality (recommended)", "repo": "keepitsimple/faster-whisper-large-v3", "hf": "Systran/faster-whisper-large-v3", "mb": 2944},
 ]
 
 SKIP = {".gitattributes", "README.md", "example", "fig", ".gitignore"}
@@ -114,7 +116,8 @@ def _fetch_range(url: str, start: int, end: int, out_path: str, cancel: threadin
             time.sleep(1.5 + attempt * 1.5)
         except Exception:
             time.sleep(1.5 + attempt * 1.5)
-    raise RuntimeError(f"下载失败: bytes {start}-{end}")
+    raise RuntimeError(tr("下载失败: bytes {start}-{end}", "Download failed: bytes {start}-{end}",
+                          start=start, end=end))
 
 
 def _hf_plan(repo: str, api: str = HF_API, file_tpl: str = HF_FILE):
@@ -159,7 +162,7 @@ def _fetch_file(url: str, dest: str, size: int, on_bytes, cancel, stall_timeout:
                 on_bytes(len(b))
     if os.path.getsize(tmp) != size:
         os.remove(tmp)
-        raise RuntimeError("大小校验失败")
+        raise RuntimeError(tr("大小校验失败", "Size verification failed"))
     os.replace(tmp, dest)
 
 
@@ -227,7 +230,8 @@ def _fetch_chunks(url: str, dest: str, size: int, on_bytes, cancel, workers: int
     got = os.path.getsize(dest)
     if got != size:
         os.remove(dest)
-        raise RuntimeError(f"大小校验失败 ({got} != {size})")
+        raise RuntimeError(tr("大小校验失败 ({got} != {size})",
+                              "Size verification failed ({got} != {size})", got=got, size=size))
     shutil.rmtree(part_dir, ignore_errors=True)
 
 
@@ -235,7 +239,7 @@ def download(mid: str, progress, cancel: threading.Event | None = None, workers:
     """Download a model into models/<id>. Tries HuggingFace then ModelScope; switches on stall."""
     meta = by_id(mid)
     if not meta:
-        raise RuntimeError(f"未知模型: {mid}")
+        raise RuntimeError(tr("未知模型: {mid}", "Unknown model: {mid}", mid=mid))
     if is_installed(mid):
         progress("done", 1, 1)
         return model_path(mid)
@@ -260,10 +264,10 @@ def download(mid: str, progress, cancel: threading.Event | None = None, workers:
             errors.append(f"{source}: {e}")
             continue
         if not plan:
-            errors.append(f"{source}: 空文件列表")
+            errors.append(f"{source}: " + tr("空文件列表", "empty file list"))
             continue
         if "model.bin" not in [p[0] for p in plan]:
-            errors.append(f"{source}: 缺少 model.bin")
+            errors.append(f"{source}: " + tr("缺少 model.bin", "missing model.bin"))
             continue
 
         total = sum(p[2] for p in plan)
@@ -299,7 +303,7 @@ def download(mid: str, progress, cancel: threading.Event | None = None, workers:
             errors.append(f"{source}: {e}")
             continue
 
-    raise RuntimeError("模型下载失败。" + "；".join(errors))
+    raise RuntimeError(tr("模型下载失败。", "Model download failed. ") + tr("；", "; ").join(errors))
 
 
 def remove_model(mid: str):

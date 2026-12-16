@@ -8,6 +8,34 @@ DEFAULT = "zh-Hans"
 
 _lock = threading.Lock()
 _cache: dict[str, dict] = {}
+_lang_lock = threading.Lock()
+_current_lang = DEFAULT
+
+
+def _normalise(lang: str | None) -> str:
+    return "en" if str(lang or "").strip().lower().startswith("en") else DEFAULT
+
+
+def set_current(lang: str | None) -> None:
+    """Remember the UI language for background jobs and API errors."""
+    global _current_lang
+    if not lang:
+        return
+    with _lang_lock:
+        _current_lang = _normalise(lang)
+
+
+def current() -> str:
+    with _lang_lock:
+        return _current_lang
+
+
+def tr(zh: str, en: str, **params) -> str:
+    """Pick a backend message for the current UI language and fill {placeholders}."""
+    text = en if current() == "en" else zh
+    for name, value in params.items():
+        text = text.replace("{" + name + "}", str(value))
+    return text
 
 
 def _load(code: str) -> dict:

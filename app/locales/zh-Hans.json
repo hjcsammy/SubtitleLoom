@@ -53,6 +53,8 @@
   "play.muteToggle": "静音 / 取消静音 (M)",
   "play.volume": "音量",
   "play.jumpTip": "点击输入时间跳转",
+  "play.seek": "播放进度",
+  "play.seekTip": "拖动或点击跳转",
   "caption.both": "双语",
   "caption.text": "原文",
   "caption.text2": "译文",

@@ -122,6 +122,13 @@ function fmtShort(t) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function fmtClock(t) {
+  t = Math.max(0, Number(t) || 0);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = Math.floor(t % 60);
+  const p = n => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+}
+
 function parseTime(text) {
   text = String(text || '').trim().replace(',', '.');
   if (!text) return NaN;
@@ -819,8 +826,9 @@ function layoutVideoStage() {
   const stage = $('#videoStage');
   if (!player || !stage) return;
   if (!S.path) { stage.style.display = 'none'; return; }
-  const availW = player.clientWidth;
-  const availH = player.clientHeight;
+  const view = $('#playerView') || player;
+  const availW = view.clientWidth;
+  const availH = view.clientHeight;
   if (!availW || !availH) return;
   const ar = playerAspect();
   let w = availW;
@@ -961,6 +969,7 @@ function seekTo(t) {
   const target = Math.min(Math.max(0, t), video.duration - 0.05);
   video.currentTime = target;
   if (S.loop) S.loopIndex = loopTargetAt(target);
+  updateProgressUI(target);
 }
 
 function playCue(i) {
@@ -1025,12 +1034,7 @@ function updateCaption() {
   } else {
     overlay.style.display = 'none';
   }
-  if (video.duration) {
-    const label = $('#timeLabel');
-    if (label && !label.dataset.editing) {
-      label.textContent = `${fmt(t).slice(0, 8)} / ${fmt(video.duration).slice(0, 8)}`;
-    }
-  }
+  updateProgressUI(t);
   if (window.SLTimeline) SLTimeline.schedule();
 }
 
@@ -1092,7 +1096,140 @@ function cycleCaptionMode() {
 function updateTimeLabel() {
   const label = $('#timeLabel');
   if (!label || label.dataset.editing || !video.duration) return;
-  label.textContent = `${fmt(video.currentTime || 0).slice(0, 8)} / ${fmt(video.duration).slice(0, 8)}`;
+  label.textContent = `${fmtClock(video.currentTime || 0)} / ${fmtClock(video.duration)}`;
+}
+
+function updateProgressUI(t = video.currentTime || 0) {
+  const bar = $('#seekBar');
+  if (!bar) return;
+  const player = $('#player');
+  const duration = Number(video.duration) || 0;
+  const pct = duration > 0 ? Math.max(0, Math.min(1, t / duration)) : 0;
+  const fill = $('#seekFill');
+  const buffered = $('#seekBuffer');
+  const thumb = $('#seekThumb');
+  if (fill) fill.style.width = (pct * 100).toFixed(2) + '%';
+  if (thumb) thumb.style.left = (pct * 100).toFixed(2) + '%';
+  let bufferedEnd = 0;
+  try {
+    const ranges = video.buffered;
+    for (let i = 0; i < ranges.length; i += 1) {
+      if (ranges.start(i) <= t + 0.25) bufferedEnd = Math.max(bufferedEnd, ranges.end(i));
+    }
+  } catch (err) {}
+  if (buffered) {
+    const bpct = duration > 0 ? Math.min(1, bufferedEnd / duration) : 0;
+    buffered.style.width = (bpct * 100).toFixed(2) + '%';
+  }
+  bar.setAttribute('aria-valuenow', String(Math.round(pct * 100)));
+  bar.setAttribute('aria-valuetext', duration > 0
+    ? `${fmtClock(t)} / ${fmtClock(duration)}`
+    : '');
+  updateTimeLabel();
+}
+
+let progressRaf = 0;
+
+function progressTick() {
+  progressRaf = 0;
+  if (video.paused) return;
+  updateProgressUI();
+  progressRaf = requestAnimationFrame(progressTick);
+}
+
+function startProgressLoop() {
+  if (progressRaf || video.paused) return;
+  progressRaf = requestAnimationFrame(progressTick);
+}
+
+function stopProgressLoop() {
+  if (!progressRaf) return;
+  cancelAnimationFrame(progressRaf);
+  progressRaf = 0;
+}
+
+function bindSeekBar() {
+  const bar = $('#seekBar');
+  if (!bar) return;
+  const tip = $('#seekTip');
+  let dragging = false;
+  let pointerId = null;
+  let resume = false;
+
+  const ratioAt = e => {
+    const r = bar.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+  };
+  const showTip = ratio => {
+    if (!tip) return;
+    const duration = Number(video.duration) || 0;
+    tip.textContent = fmtClock(Math.max(0, Math.min(duration, ratio * duration)));
+    tip.style.left = (ratio * 100).toFixed(2) + '%';
+    tip.classList.toggle('show', duration > 0);
+  };
+  const hideTip = () => { if (tip) tip.classList.remove('show'); };
+  const preview = ratio => {
+    const duration = Number(video.duration) || 0;
+    if (!(duration > 0)) return;
+    const t = Math.min(Math.max(0, ratio * duration), Math.max(0, duration - 0.05));
+    seekTo(t);
+    updateProgressUI(t);
+    updateCaption();
+  };
+
+  bar.addEventListener('pointerdown', e => {
+    if (!S.path || !(Number(video.duration) > 0) || e.button > 0) return;
+    e.preventDefault();
+    dragging = true;
+    pointerId = e.pointerId;
+    resume = !video.paused;
+    if (resume) video.pause();
+    player.classList.add('scrubbing');
+    bar.classList.add('dragging');
+    try { bar.setPointerCapture(pointerId); } catch (err) {}
+    const ratio = ratioAt(e);
+    showTip(ratio);
+    preview(ratio);
+  });
+  bar.addEventListener('pointermove', e => {
+    const ratio = ratioAt(e);
+    showTip(ratio);
+    if (dragging && e.pointerId === pointerId) preview(ratio);
+  });
+  bar.addEventListener('pointerenter', e => {
+    if (!dragging) showTip(ratioAt(e));
+  });
+  bar.addEventListener('pointerleave', () => {
+    if (!dragging) hideTip();
+  });
+  const finish = e => {
+    if (!dragging) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+    dragging = false;
+    bar.classList.remove('dragging');
+    player.classList.remove('scrubbing');
+    hideTip();
+    if (pointerId !== null && bar.hasPointerCapture && bar.hasPointerCapture(pointerId)) {
+      try { bar.releasePointerCapture(pointerId); } catch (err) {}
+    }
+    pointerId = null;
+    if (resume) video.play().catch(() => {});
+    resume = false;
+  };
+  bar.addEventListener('pointerup', finish);
+  bar.addEventListener('pointercancel', finish);
+  bar.addEventListener('lostpointercapture', finish);
+  bar.addEventListener('keydown', e => {
+    if (e.key === 'Home') {
+      e.preventDefault();
+      seekTo(0);
+      updateCaption();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      seekTo(video.duration || 0);
+      updateCaption();
+    }
+  });
 }
 
 function editTimeLabel() {
@@ -1202,11 +1339,16 @@ function bindPlayer() {
     applyVolumePrefs();
     layoutVideoStage();
     updateCaption();
+    updateProgressUI();
     updatePlayStateOverlay();
   });
   video.addEventListener('seeking', () => {
     if (window.SLTimeline) SLTimeline.ensureTime(video.currentTime, video.currentTime);
+    updateProgressUI();
   });
+  video.addEventListener('seeked', () => updateProgressUI());
+  video.addEventListener('progress', () => updateProgressUI());
+  video.addEventListener('durationchange', () => updateProgressUI());
   video.addEventListener('play', () => {
     $('#btnPlay').classList.add('playing');
     if (S.loop) {
@@ -1215,22 +1357,28 @@ function bindPlayer() {
       if (!c || t > Number(c.end) + 0.02) S.loopIndex = loopTargetAt(t);
       startLoopWatch();
     }
+    startProgressLoop();
     updatePlayStateOverlay();
   });
   video.addEventListener('pause', () => {
     $('#btnPlay').classList.remove('playing');
+    stopProgressLoop();
+    updateProgressUI();
     updatePlayStateOverlay();
   });
   video.addEventListener('ended', () => {
-    if (S.loop) {
-      const c = S.cues[S.loopIndex];
-      if (c) {
-        video.currentTime = Math.max(0, Number(c.start) + 0.02);
-        video.play().catch(() => {});
+      if (S.loop) {
+        const c = S.cues[S.loopIndex];
+        if (c) {
+          video.currentTime = Math.max(0, Number(c.start) + 0.02);
+          video.play().catch(() => {});
+        }
       }
-    }
-    updatePlayStateOverlay();
-  });
+      $('#btnPlay').classList.remove('playing');
+      stopProgressLoop();
+      updateProgressUI();
+      updatePlayStateOverlay();
+    });
   $('#btnPlay').addEventListener('click', () => {
     if (!S.path) return;
     video.paused ? video.play() : video.pause();
@@ -1279,9 +1427,10 @@ function bindPlayer() {
     if (S.follow) updateActiveRow();
     toast(S.follow ? t('toast.followOn') : t('toast.followOff'));
   });
+  bindSeekBar();
   const player = $('#player');
   player.addEventListener('click', e => {
-    if (!S.path || e.target.closest('button, input, select, .player-tools')) return;
+    if (!S.path || e.target.closest('button, input, select, .player-controls')) return;
     if (playerClickTimer) return;
     playerClickTimer = setTimeout(() => {
       playerClickTimer = null;
@@ -1289,12 +1438,15 @@ function bindPlayer() {
     }, 210);
   });
   player.addEventListener('dblclick', e => {
-    if (!S.path || e.target.closest('button, input, select, .player-tools')) return;
+    if (!S.path || e.target.closest('button, input, select, .player-controls')) return;
     if (playerClickTimer) { clearTimeout(playerClickTimer); playerClickTimer = null; }
     toggleFullscreen();
   });
   if (window.ResizeObserver) {
-    new ResizeObserver(() => layoutVideoStage()).observe(player);
+    const ro = new ResizeObserver(() => layoutVideoStage());
+    ro.observe(player);
+    const view = $('#playerView');
+    if (view) ro.observe(view);
   }
   window.addEventListener('resize', layoutVideoStage);
 }
@@ -1568,9 +1720,10 @@ async function openVideo(path) {
     $('#videoStage').classList.toggle('audio', audio);
     $('#audioName').textContent = path.split(/[\\/]/).pop();
     $('#videoStage').style.display = 'block';
-    $('#playerTools').style.display = '';
+    $('#playerControls').style.display = '';
     video.src = '/api/media?path=' + encodeURIComponent(path) + '&v=' + Date.now();
     video.load();
+    updateProgressUI(0);
     layoutVideoStage();
     updatePlayStateOverlay();
   if (window.SLTimeline) SLTimeline.attach(path, r.info);

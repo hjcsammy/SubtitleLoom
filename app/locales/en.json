@@ -53,6 +53,8 @@
   "play.muteToggle": "Mute / unmute (M)",
   "play.volume": "Volume",
   "play.jumpTip": "Click to type a time and jump",
+  "play.seek": "Playback position",
+  "play.seekTip": "Drag or click to seek",
   "caption.both": "Both",
   "caption.text": "Original",
   "caption.text2": "Translation",

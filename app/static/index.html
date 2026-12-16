@@ -98,6 +98,7 @@
 <main>
   <section class="left">
     <div class="player" id="player">
+      <div class="player-view" id="playerView">
       <div class="empty" id="playerEmpty">
         <div class="empty-art" aria-hidden="true">
           <span class="empty-card">
@@ -123,52 +124,65 @@
         </div>
         <div class="overlay" id="overlay" style="display:none"><span id="capText"></span></div>
       </div>
-      <div class="player-tools" id="playerTools" style="display:none">
-        <button id="btnStyle" class="player-tool aa" type="button" data-i18n-title="play.styleTip" title="字幕样式（播放器与合成共用）">Aa</button>
-        <button id="btnCaption" class="player-tool cc" type="button" data-i18n-title="play.captionTip" title="切换字幕显示 (C)">CC</button>
-        <button id="btnFullscreen" class="player-tool" type="button" data-i18n-title="play.fullscreenToggle" title="全屏 / 退出全屏 (F)">
-          <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/></svg>
-        </button>
-      </div>
       <div class="player-state" id="playerState" aria-hidden="true">
         <div class="player-state-ico" aria-hidden="true">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
         </div>
       </div>
+      </div>
+      <div class="player-controls" id="playerControls" style="display:none">
+        <div class="seek" id="seekBar" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n="play.seek" data-i18n-attr="aria-label" data-i18n-title="play.seekTip" title="拖动或点击跳转">
+          <div class="seek-track" aria-hidden="true">
+            <div class="seek-buffer" id="seekBuffer"></div>
+            <div class="seek-fill" id="seekFill"></div>
+          </div>
+          <div class="seek-thumb" id="seekThumb" aria-hidden="true"></div>
+          <div class="seek-tip" id="seekTip" aria-hidden="true">00:00:00</div>
+        </div>
+        <div class="pc-row">
+          <div class="pc-group pc-left">
+            <button id="btnPlay" class="pc-btn pc-play" type="button" data-i18n-title="play.title" title="播放/暂停 (空格)">
+              <svg class="ico ico-solid ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+              <svg class="ico ico-solid ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.5" height="13" rx="1"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1"/></svg>
+            </button>
+            <button id="btnPrev" class="pc-btn" type="button" data-i18n-title="play.prev" title="上一句 (↑)">
+              <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5v13"/><path d="M18 6.5v11L9.5 12z"/></svg>
+            </button>
+            <button id="btnNext" class="pc-btn" type="button" data-i18n-title="play.next" title="下一句 (↓)">
+              <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5.5v13"/><path d="M6 6.5v11L14.5 12z"/></svg>
+            </button>
+            <button id="btnLoop" class="pc-btn" type="button" data-i18n-title="play.loop" title="单句循环">
+              <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 7.5H7a3 3 0 0 0-3 3v.5"/><path d="m15 5 2.5 2.5L15 10"/><path d="M6.5 16.5H17a3 3 0 0 0 3-3V13"/><path d="m9 19-2.5-2.5L9 14"/></svg>
+            </button>
+            <span class="volume-group">
+              <button id="btnMute" class="pc-btn" type="button" data-i18n-title="play.muteToggle" title="静音 / 取消静音 (M)">
+                <svg class="ico ico-line ico-vol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7 7 0 0 1 0 11"/></svg>
+                <svg class="ico ico-line ico-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="m17 9 4 6"/><path d="m21 9-4 6"/></svg>
+              </button>
+              <input id="volRange" class="volume-range" type="range" min="0" max="100" step="1" value="100" data-i18n-title="play.volume" title="音量">
+            </span>
+            <button class="time" id="timeLabel" type="button" data-i18n-title="play.jumpTip" title="点击输入时间跳转">00:00 / 00:00</button>
+          </div>
+          <div class="pc-group pc-right">
+            <select id="selSpeed" data-i18n-title="play.speed" title="播放速度">
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+            <button id="btnStyle" class="pc-btn aa" type="button" data-i18n-title="play.styleTip" title="字幕样式（播放器与合成共用）">Aa</button>
+            <button id="btnCaption" class="pc-btn cc" type="button" data-i18n-title="play.captionTip" title="切换字幕显示 (C)">CC</button>
+            <button id="btnFullscreen" class="pc-btn" type="button" data-i18n-title="play.fullscreenToggle" title="全屏 / 退出全屏 (F)">
+              <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="playbar">
-      <div class="transport-row">
-        <button id="btnPlay" class="transport" data-i18n-title="play.title" title="播放/暂停 (空格)">
-          <svg class="ico ico-solid ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
-          <svg class="ico ico-solid ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.5" height="13" rx="1"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1"/></svg>
-        </button>
-        <button id="btnPrev" class="transport" data-i18n-title="play.prev" title="上一句 (↑)">
-          <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5v13"/><path d="M18 6.5v11L9.5 12z"/></svg>
-        </button>
-        <button id="btnNext" class="transport" data-i18n-title="play.next" title="下一句 (↓)">
-          <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5.5v13"/><path d="M6 6.5v11L14.5 12z"/></svg>
-        </button>
-        <button id="btnLoop" class="transport" data-i18n-title="play.loop" title="单句循环">
-          <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 7.5H7a3 3 0 0 0-3 3v.5"/><path d="m15 5 2.5 2.5L15 10"/><path d="M6.5 16.5H17a3 3 0 0 0 3-3V13"/><path d="m9 19-2.5-2.5L9 14"/></svg>
-        </button>
-        <span class="volume-group">
-          <button id="btnMute" class="transport" data-i18n-title="play.muteToggle" title="静音 / 取消静音 (M)">
-            <svg class="ico ico-line ico-vol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7 7 0 0 1 0 11"/></svg>
-            <svg class="ico ico-line ico-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="m17 9 4 6"/><path d="m21 9-4 6"/></svg>
-          </button>
-          <input id="volRange" class="volume-range" type="range" min="0" max="100" step="1" value="100" data-i18n-title="play.volume" title="音量">
-        </span>
-        <button class="time" id="timeLabel" type="button" data-i18n-title="play.jumpTip" title="点击输入时间跳转">00:00:00 / 00:00:00</button>
-        <select id="selSpeed" data-i18n-title="play.speed" title="播放速度">
-          <option value="0.5">0.5×</option>
-          <option value="0.75">0.75×</option>
-          <option value="1" selected>1×</option>
-          <option value="1.25">1.25×</option>
-          <option value="1.5">1.5×</option>
-          <option value="2">2×</option>
-        </select>
-      </div>
       <div class="timeline-panel">
         <div class="timeline-head">
           <span class="timeline-title" data-i18n="timeline.title">时间轴</span>

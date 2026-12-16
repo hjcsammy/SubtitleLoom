@@ -87,17 +87,28 @@ def _ass_color(hex_color: str, alpha: str = "00") -> str:
     return f"&H{alpha}{b}{g}{r}".upper()
 
 
-def build_style(style: dict) -> str:
+# The preview draws styles against a 720p stage.  FFmpeg's SRT->ASS bridge
+# lays the text out on a 384x288 script, so scale before handing values to libass.
+STYLE_REFERENCE_HEIGHT = 720.0
+SRT_SCRIPT_HEIGHT = 288.0
+STYLE_SRT_SCALE = SRT_SCRIPT_HEIGHT / STYLE_REFERENCE_HEIGHT
+
+
+def build_style(style: dict, scale: float = 1.0) -> str:
+    size = float(style.get("size") or 22) * scale
+    outline = float(style.get("outline") or 0) * scale
+    shadow = float(style.get("shadow") or 0) * scale
+    margin_v = float(style.get("margin_v") or 36) * scale
     parts = [
         f"FontName={style.get('font') or 'Microsoft YaHei'}",
-        f"FontSize={int(style.get('size') or 22)}",
+        f"FontSize={size:.3f}",
         f"PrimaryColour={_ass_color(style.get('color') or '#FFFFFF')}",
         f"OutlineColour={_ass_color(style.get('outline_color') or '#000000')}",
         f"BorderStyle=1",
-        f"Outline={float(style.get('outline') or 0)}",
-        f"Shadow={float(style.get('shadow') or 0)}",
+        f"Outline={outline:.3f}",
+        f"Shadow={shadow:.3f}",
         f"Alignment={int(style.get('alignment') or 2)}",
-        f"MarginV={int(style.get('margin_v') or 36)}",
+        f"MarginV={margin_v:.3f}",
         f"Bold={-1 if style.get('bold') else 0}",
     ]
     return ",".join(parts)
@@ -206,7 +217,7 @@ def burn(video: str, srt_path: str, out_path: str, style: dict, duration: float,
 
     work = os.path.dirname(os.path.abspath(srt_path))
     rel = os.path.basename(srt_path)
-    style_str = build_style(style).replace("'", "")
+    style_str = build_style(style, STYLE_SRT_SCALE).replace("'", "")
     vf = f"subtitles={rel}:force_style='{style_str}'"
     candidates = encoder_order(style.get("encoder") or "auto")
     if not candidates:

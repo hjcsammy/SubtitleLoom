@@ -849,13 +849,7 @@ function snapDevice(px) {
   return Math.round(px * dpr) / dpr;
 }
 
-function updateCaptionStyle() {
-  const stage = $('#videoStage');
-  const overlay = $('#overlay');
-  const cap = $('#capText');
-  if (!overlay || !cap) return;
-  const vh = (stage && stage.clientHeight) || 480;
-  const st = S.cfg?.burn || {};
+function applyCaptionStyle(cap, overlay, st, vh) {
   const size = Math.max(10, snapDevice((st.size || 22) * vh / 720));
   const outlinePx = Math.max(0, snapDevice(Number(st.outline ?? 2) * vh / 720));
   cap.style.fontSize = size + 'px';
@@ -888,6 +882,39 @@ function updateCaptionStyle() {
     else overlay.style.paddingBottom = margin + 'px';
   }
   cap.style.textAlign = hAlign === 'flex-start' ? 'left' : hAlign === 'flex-end' ? 'right' : 'center';
+}
+
+function updateCaptionStyle() {
+  const stage = $('#videoStage');
+  const overlay = $('#overlay');
+  const cap = $('#capText');
+  if (!overlay || !cap) return;
+  applyCaptionStyle(cap, overlay, S.cfg?.burn || {}, (stage && stage.clientHeight) || 480);
+}
+
+function captionStyleFromFields() {
+  const num = (id, fallback) => {
+    const v = Number($('#' + id).value);
+    return Number.isFinite(v) ? v : fallback;
+  };
+  return {
+    font: $('#cbFont').value || 'Microsoft YaHei',
+    size: num('cbSize', 22),
+    color: $('#cbColor').value || '#ffffff',
+    outline_color: $('#cbOutlineColor').value || '#000000',
+    outline: num('cbOutline', 2),
+    margin_v: num('cbMargin', 36),
+    alignment: num('cbAlign', 2),
+    bold: $('#cbBold').checked,
+  };
+}
+
+function updateStylePreview() {
+  const box = $('#stylePreview');
+  const overlay = $('#stylePreviewOverlay');
+  const cap = $('#stylePreviewText');
+  if (!box || !overlay || !cap || !$('#cbFont')) return;
+  applyCaptionStyle(cap, overlay, captionStyleFromFields(), 720);
 }
 
 function updateCaptionModeUI() {
@@ -1231,6 +1258,10 @@ function bindPlayer() {
     if (v > 0) video.muted = false;
     saveVolumePrefs();
     updateVolumeUI();
+  });
+  $('#btnStyle').addEventListener('click', e => {
+    e.stopPropagation();
+    openCaptionStyleSettings();
   });
   $('#btnCaption').addEventListener('click', e => {
     e.stopPropagation();
@@ -2616,6 +2647,7 @@ function openSettingsTab(tab) {
   $$('#setTabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $$('.tab-pane').forEach(p => { p.style.display = p.dataset.pane === tab ? '' : 'none'; });
   openModal($('#mSettings'));
+  if (tab === 'caption') requestAnimationFrame(updateStylePreview);
 }
 
 /** Run polish/translate over an explicit list of cue indexes and write the result back. */
@@ -2694,6 +2726,22 @@ async function quickPolish() {
 }
 
 /* ---------------------------------------------------------------- settings */
+
+function openCaptionStyleSettings() {
+  const player = $('#player');
+  if (document.fullscreenElement) {
+    const open = () => openSettings('caption');
+    if (document.exitFullscreen) document.exitFullscreen().then(open).catch(open);
+    else open();
+    return;
+  }
+  if (player.classList.contains('pseudo-fullscreen')) {
+    setPseudoFullscreen(false);
+    openSettings('caption');
+    return;
+  }
+  openSettings('caption');
+}
 
 function openSettings(tab = 'asr') {
   fillSettings();
@@ -3136,7 +3184,14 @@ function bindUI() {
     $$('#setTabs button').forEach(x => x.classList.remove('on'));
     b.classList.add('on');
     $$('.tab-pane').forEach(p => p.style.display = p.dataset.pane === b.dataset.tab ? '' : 'none');
+    if (b.dataset.tab === 'caption') requestAnimationFrame(updateStylePreview);
   }));
+  for (const id of ['cbFont', 'cbSize', 'cbColor', 'cbOutlineColor', 'cbOutline', 'cbMargin', 'cbAlign', 'cbBold']) {
+    const el = $('#' + id);
+    if (!el) continue;
+    el.addEventListener('input', updateStylePreview);
+    el.addEventListener('change', updateStylePreview);
+  }
   $('#btnAiTest').addEventListener('click', async () => {
     $('#aiTestMsg').textContent = t('toast.aiTesting');
     const r = await api('/api/ai/test', { ai: { ...aiFormCfg(), temperature: 0 } });

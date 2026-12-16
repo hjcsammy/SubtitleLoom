@@ -27,6 +27,15 @@ class EncoderSelectionTests(unittest.TestCase):
         self.assertIn("p2", args)
         self.assertIn("-cq", args)
 
+    def test_burn_style_scales_to_the_preview_reference(self):
+        style = media.build_style(
+            {"size": 22, "outline": 2, "margin_v": 36, "shadow": 0},
+            media.STYLE_SRT_SCALE,
+        )
+        self.assertIn("FontSize=8.800", style)
+        self.assertIn("Outline=0.800", style)
+        self.assertIn("MarginV=14.400", style)
+
 
 if __name__ == "__main__":
     unittest.main()

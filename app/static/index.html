@@ -124,6 +124,7 @@
         <div class="overlay" id="overlay" style="display:none"><span id="capText"></span></div>
       </div>
       <div class="player-tools" id="playerTools" style="display:none">
+        <button id="btnStyle" class="player-tool aa" type="button" data-i18n-title="play.styleTip" title="字幕样式（播放器与合成共用）">Aa</button>
         <button id="btnCaption" class="player-tool cc" type="button" data-i18n-title="play.captionTip" title="切换字幕显示 (C)">CC</button>
         <button id="btnFullscreen" class="player-tool" type="button" data-i18n-title="play.fullscreenToggle" title="全屏 / 退出全屏 (F)">
           <svg class="ico ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/></svg>
@@ -262,6 +263,7 @@
     <div class="tabs" id="setTabs">
       <button data-tab="general" data-i18n="settings.tab.general">通用</button>
       <button data-tab="asr" class="on" data-i18n="settings.tab.asr">识别</button>
+      <button data-tab="caption" data-i18n="settings.tab.caption">字幕样式</button>
       <button data-tab="burn" data-i18n="settings.tab.burn">合成视频</button>
       <button data-tab="docx" data-i18n="settings.tab.docx">Word 导出</button>
       <button data-tab="ai" data-i18n="settings.tab.ai">AI 接口</button>
@@ -322,7 +324,13 @@
         <div class="hint" data-i18n="settings.asr.glossaryHint">识别完和 AI 润色完都会按这张表做包含替换，用来钉死专有名词、固定写法。</div>
       </div>
 
-      <div class="tab-pane" data-pane="burn" style="display:none">
+      <div class="tab-pane" data-pane="caption" style="display:none">
+        <div class="style-preview" id="stylePreview">
+          <div class="overlay" id="stylePreviewOverlay">
+            <span id="stylePreviewText"><span data-i18n="captionStyle.sample">字幕样式预览</span><span class="tr" data-i18n="captionStyle.sampleTr">译文预览</span></span>
+          </div>
+        </div>
+        <div class="hint" data-i18n="settings.caption.previewHint">预览为样式示意，实际字幕大小会随视频分辨率缩放。</div>
         <div class="row">
           <div class="field grow"><label data-i18n="settings.burn.font">字体</label><input type="text" id="cbFont"></div>
           <div class="field" style="width:120px"><label style="width:44px" data-i18n="settings.burn.size">字号</label><input type="number" id="cbSize" min="8" max="90"></div>
@@ -333,7 +341,7 @@
           <div class="field" style="width:120px"><label style="width:44px" data-i18n="settings.burn.outline">描边</label><input type="number" id="cbOutline" min="0" max="8" step="0.5"></div>
         </div>
         <div class="row">
-          <div class="field"><label data-i18n="settings.burn.margin">底部距离</label><input type="number" id="cbMargin" min="0" max="400"></div>
+          <div class="field"><label data-i18n="settings.burn.margin">垂直边距</label><input type="number" id="cbMargin" min="0" max="400"></div>
           <div class="field"><label data-i18n="settings.burn.align">位置</label><select id="cbAlign">
             <option value="2" data-i18n="settings.burn.alignBottom">底部居中</option>
             <option value="5" data-i18n="settings.burn.alignMiddle">居中</option>
@@ -342,6 +350,11 @@
           </select></div>
         </div>
         <div class="field"><label data-i18n="settings.burn.bold">加粗</label><input type="checkbox" id="cbBold"></div>
+        <div class="hint" data-i18n="settings.caption.hint">这里的设置同时作用于播放器字幕和合成视频；保存后生效。</div>
+      </div>
+
+      <div class="tab-pane" data-pane="burn" style="display:none">
+        <div class="hint" data-i18n="settings.burn.styleHint">字幕字体、字号、颜色、描边、位置等在「字幕样式」页设置，播放器预览和合成视频共用这套样式。</div>
         <div class="row">
           <div class="field"><label data-i18n="settings.burn.crf">CRF 画质</label><input type="number" id="cbCrf" min="0" max="40"></div>
           <div class="field"><label data-i18n="settings.burn.preset">编码速度</label><select id="cbPreset">

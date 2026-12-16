@@ -127,6 +127,7 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 - Player and cue list stay in sync: click a timestamp to jump, double-click to edit it, true single-cue looping, 0.5×–2× speed
 - Player: aspect-fitted stage with captions anchored to the actual video; click the picture to play/pause, double-click or use the button for fullscreen, volume/mute, CC caption modes (both / original / translation / off), click the timecode to type a time; speed, volume and caption preferences are remembered, and list follow is toggleable
 - A large play button pops up in the centre while paused and disappears on resume; audio files show an audio placeholder; caption preview uses a crisp stroke renderer with device-pixel-aligned size and outline; shortcuts F fullscreen, M mute, C caption mode
+- **Caption style**: Settings → Caption style (or the Aa button in the player) adjusts font, size, text colour, outline colour/width, bold, alignment and vertical margin with a live preview; the player overlay and burned-in video share the saved style
 - Low-confidence highlighting, `▲/▼ suspicious` navigation, filters (numbers / too long), full-text search
 - Split long cues, merge neighbours, shift all times, **re-recognize a single cue** (with neighbour context)
 - Undo/redo, autosaved project file next to the video (`.ssub.json`)
@@ -136,7 +137,7 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 | Format | Notes |
 |---|---|
 | SRT / VTT | Standard subtitles for players and editors |
-| ASS / SSA | Styled subtitles with colour, font and outline (uses the Burn style settings); ASS/SSA import is supported too |
+| ASS / SSA | Styled subtitles with colour, font and outline (uses the Caption style settings); ASS/SSA import is supported too |
 | TXT | Plain text, optionally with timecodes |
 | Word | One paragraph per cue — or tick **AI paragraphs** to get a flowing article (first-line indent, 1.5 spacing) |
 | JSON | Project data for further processing |
@@ -157,7 +158,7 @@ The key stays in `data\settings.json` on your machine.
 ### Burn-in
 
 - **Soft subtitle track**: mux only, takes seconds, toggleable in any player
-- **Burn-in**: font / size / colour / outline / position are configurable; auto prefers NVENC / QSV / AMF hardware encoding and falls back to CPU when unavailable
+- **Burn-in**: uses the Caption style font / size / colour / outline / position; auto prefers NVENC / QSV / AMF hardware encoding and falls back to CPU when unavailable
 
 ### Batch queue
 

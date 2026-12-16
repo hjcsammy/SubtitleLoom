@@ -840,6 +840,15 @@ function outlineShadow(px, color) {
   return dirs.map(([dx, dy]) => `${(dx * px).toFixed(2)}px ${(dy * px).toFixed(2)}px 0 ${color}`).join(', ');
 }
 
+const CAPTION_STROKE_OK = typeof CSS !== 'undefined'
+  && typeof CSS.supports === 'function'
+  && CSS.supports('paint-order', 'stroke fill');
+
+function snapDevice(px) {
+  const dpr = window.devicePixelRatio || 1;
+  return Math.round(px * dpr) / dpr;
+}
+
 function updateCaptionStyle() {
   const stage = $('#videoStage');
   const overlay = $('#overlay');
@@ -847,15 +856,23 @@ function updateCaptionStyle() {
   if (!overlay || !cap) return;
   const vh = (stage && stage.clientHeight) || 480;
   const st = S.cfg?.burn || {};
-  const size = Math.max(10, Math.round((st.size || 22) * vh / 720));
-  const outlinePx = Math.max(0, Number(st.outline ?? 2)) * vh / 720;
+  const size = Math.max(10, snapDevice((st.size || 22) * vh / 720));
+  const outlinePx = Math.max(0, snapDevice(Number(st.outline ?? 2) * vh / 720));
   cap.style.fontSize = size + 'px';
   cap.style.color = st.color || '#fff';
   cap.style.fontWeight = st.bold ? '700' : '400';
   cap.style.fontFamily = `${JSON.stringify(st.font || 'Microsoft YaHei')}, sans-serif`;
-  cap.style.textShadow = outlinePx > 0
-    ? outlineShadow(outlinePx, st.outline_color || '#000')
-    : 'none';
+  cap.style.textRendering = 'geometricPrecision';
+  if (CAPTION_STROKE_OK) {
+    cap.style.setProperty('--cap-stroke-w', snapDevice(outlinePx * 2).toFixed(3) + 'px');
+    cap.style.setProperty('--cap-stroke-color', st.outline_color || '#000');
+    cap.style.textShadow = 'none';
+  } else {
+    cap.style.setProperty('--cap-stroke-w', '0px');
+    cap.style.textShadow = outlinePx > 0
+      ? outlineShadow(outlinePx, st.outline_color || '#000')
+      : 'none';
+  }
   const align = Number(st.alignment ?? 2);
   const hAlign = align % 3 === 1 ? 'flex-start' : align % 3 === 0 ? 'flex-end' : 'center';
   const vAlign = align >= 7 ? 'flex-start' : align >= 4 ? 'center' : 'flex-end';
@@ -866,7 +883,7 @@ function updateCaptionStyle() {
   overlay.style.paddingLeft = '4%';
   overlay.style.paddingRight = '4%';
   if (vAlign !== 'center') {
-    const margin = Math.max(0, Number(st.margin_v ?? 36)) * vh / 720;
+    const margin = snapDevice(Math.max(0, Number(st.margin_v ?? 36)) * vh / 720);
     if (vAlign === 'flex-start') overlay.style.paddingTop = margin + 'px';
     else overlay.style.paddingBottom = margin + 'px';
   }
@@ -878,6 +895,14 @@ function updateCaptionModeUI() {
   if (!btn) return;
   btn.classList.toggle('off', S.captionMode === 'off');
   btn.setAttribute('aria-pressed', S.captionMode === 'off' ? 'false' : 'true');
+}
+
+function updatePlayStateOverlay() {
+  const el = $('#playerState');
+  if (!el) return;
+  const show = !!S.path && video.paused;
+  el.classList.toggle('show', show);
+  el.setAttribute('aria-hidden', show ? 'false' : 'true');
 }
 
 function loopTargetAt(t) {
@@ -1150,6 +1175,7 @@ function bindPlayer() {
     applyVolumePrefs();
     layoutVideoStage();
     updateCaption();
+    updatePlayStateOverlay();
   });
   video.addEventListener('seeking', () => {
     if (window.SLTimeline) SLTimeline.ensureTime(video.currentTime, video.currentTime);
@@ -1162,15 +1188,21 @@ function bindPlayer() {
       if (!c || t > Number(c.end) + 0.02) S.loopIndex = loopTargetAt(t);
       startLoopWatch();
     }
+    updatePlayStateOverlay();
   });
-  video.addEventListener('pause', () => { $('#btnPlay').classList.remove('playing'); });
+  video.addEventListener('pause', () => {
+    $('#btnPlay').classList.remove('playing');
+    updatePlayStateOverlay();
+  });
   video.addEventListener('ended', () => {
-    if (!S.loop) return;
-    const c = S.cues[S.loopIndex];
-    if (c) {
-      video.currentTime = Math.max(0, Number(c.start) + 0.02);
-      video.play().catch(() => {});
+    if (S.loop) {
+      const c = S.cues[S.loopIndex];
+      if (c) {
+        video.currentTime = Math.max(0, Number(c.start) + 0.02);
+        video.play().catch(() => {});
+      }
     }
+    updatePlayStateOverlay();
   });
   $('#btnPlay').addEventListener('click', () => {
     if (!S.path) return;
@@ -1509,6 +1541,7 @@ async function openVideo(path) {
     video.src = '/api/media?path=' + encodeURIComponent(path) + '&v=' + Date.now();
     video.load();
     layoutVideoStage();
+    updatePlayStateOverlay();
   if (window.SLTimeline) SLTimeline.attach(path, r.info);
   setStatus(t('toast.opened', null, { w: r.info.width, h: r.info.height, dur: fmtShort(r.info.duration) }));
   rememberRecent(path);

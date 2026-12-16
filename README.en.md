@@ -126,7 +126,7 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 - **Project & recovery**: recent projects, save a project copy, throttled autosave history (latest 20, restorable, current version backed up first), temporary cache cleanup
 - Player and cue list stay in sync: click a timestamp to jump, double-click to edit it, true single-cue looping, 0.5×–2× speed
 - Player: aspect-fitted stage with captions anchored to the actual video; click the picture to play/pause, double-click or use the button for fullscreen, volume/mute, CC caption modes (both / original / translation / off), click the timecode to type a time; speed, volume and caption preferences are remembered, and list follow is toggleable
-- Audio files show an audio placeholder; caption preview follows the burn style (bold, outline, position); shortcuts F fullscreen, M mute, C caption mode
+- A large play button pops up in the centre while paused and disappears on resume; audio files show an audio placeholder; caption preview uses a crisp stroke renderer with device-pixel-aligned size and outline; shortcuts F fullscreen, M mute, C caption mode
 - Low-confidence highlighting, `▲/▼ suspicious` navigation, filters (numbers / too long), full-text search
 - Split long cues, merge neighbours, shift all times, **re-recognize a single cue** (with neighbour context)
 - Undo/redo, autosaved project file next to the video (`.ssub.json`)

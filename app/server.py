@@ -245,6 +245,13 @@ def dialog():
                 title="选择字幕文件",
                 filetypes=[("字幕文件", "*.srt *.vtt *.ass *.ssa *.txt *.json"), ("所有文件", "*.*")],
             )
+        elif kind == "open_batch":
+            batch = filedialog.askopenfilenames(
+                title="选择视频文件（可多选）",
+                filetypes=[("视频文件", "*.mp4 *.mkv *.mov *.avi *.flv *.wmv *.ts *.m4v *.webm *.mp3 *.wav *.m4a"), ("所有文件", "*.*")],
+            )
+            root.destroy()
+            return jsonify({"ok": True, "paths": list(batch or [])})
         elif kind == "save":
             p = filedialog.asksaveasfilename(
                 title="保存文件",

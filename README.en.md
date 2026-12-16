@@ -121,6 +121,7 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 - **Subtitle QC**: too short / fast / long line / overlap / missing translation / low confidence, with per-cue jump and one-click fixes for overlaps and short cues
 - Original and translation lines are independently editable (double-click either); ASS/SSA import and ASS styled export are supported
 - **Find & replace**: all / selected / current, original / translation, case sensitive, regex (`$1` groups); Ctrl+H
+- **Smart wrap**: wraps long lines by display width without changing timing; selected cues only if any are checked, otherwise all
 - **Resume recognition**: progress is saved during transcription; after cancelling or an interruption, reopen the video and click **Resume** to process the rest
 - **Project & recovery**: recent projects, save a project copy, throttled autosave history (latest 20, restorable, current version backed up first), temporary cache cleanup
 - Player and cue list stay in sync: click a timestamp to jump, double-click to edit it, loop one cue, 0.5×–2× speed
@@ -155,6 +156,12 @@ The key stays in `data\settings.json` on your machine.
 
 - **Soft subtitle track**: mux only, takes seconds, toggleable in any player
 - **Burn-in**: font / size / colour / outline / position are configurable; auto prefers NVENC / QSV / AMF hardware encoding and falls back to CPU when unavailable
+
+### Batch queue
+
+- **Batch** in the header: select multiple videos and transcribe them in order; choose model, language, skip existing projects and export SRT with the same base name
+- Per-file progress and status, with a stop button; finished projects are saved automatically
+- Stopping or an interruption keeps the current video's partial result as a resumable checkpoint
 
 ### Interface
 

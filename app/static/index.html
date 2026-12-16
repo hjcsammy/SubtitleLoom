@@ -44,6 +44,12 @@
     </svg>
     <span data-i18n-text>项目</span>
   </button>
+  <button id="btnBatch" data-i18n="top.batch" data-i18n-title="batch.title" title="批处理队列">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 6.5h10"/><path d="M4 11.5h10"/><path d="M4 16.5h10"/><path d="m17 10 4 2.5-4 2.5z"/>
+    </svg>
+    <span data-i18n-text>批处理</span>
+  </button>
   <div id="videoPath" data-i18n="top.noFile" data-i18n-title="top.noFileTip" title="拖入视频文件，或点击「打开视频」">未选择文件</div>
   <div class="spacer"></div>
   <label><span data-i18n="top.model">模型</span><select id="selModel" data-i18n-title="top.modelTip" title="识别模型"></select></label>
@@ -182,6 +188,7 @@
         <button id="btnRedo" class="sm" data-i18n="list.redo" data-i18n-title="list.redoTip" title="把选中的这几句重新识别一遍">重识别选中</button>
         <button id="btnAiPolish" class="sm ai" data-i18n="list.polish" data-i18n-title="list.polishTip" title="用 AI 修正同音错字、补全标点">✦ AI 润色</button>
         <button id="btnShift" class="sm" data-i18n="list.shift" data-i18n-title="list.shiftTip" title="整体时间偏移">时间偏移</button>
+        <button id="btnWrap" class="sm" data-i18n="list.wrap" data-i18n-title="list.wrapTip" title="按显示宽度智能换行">换行</button>
         <button id="btnFind" class="sm" data-i18n="list.find" data-i18n-title="list.findTip" title="查找替换（Ctrl+H）">替换</button>
         <div class="tb-right">
           <button id="btnExport" class="sm" data-i18n="list.export">导出</button>
@@ -403,6 +410,35 @@
     </div>
     <div class="foot">
       <button id="projectClose" class="primary" data-i18n="project.close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 批处理 -->
+<div class="modal-mask" id="mBatch">
+  <div class="modal" style="width:700px">
+    <h3 data-i18n="batch.title">批处理队列</h3>
+    <div class="body">
+      <div class="row">
+        <div class="field grow"><label data-i18n="batch.model">模型</label><select id="batchModel"></select></div>
+        <div class="field grow"><label data-i18n="batch.language">语言</label><select id="batchLang"></select></div>
+      </div>
+      <div class="row">
+        <div class="field"><label data-i18n="batch.exportSrt">完成后导出 SRT</label><input type="checkbox" id="batchExportSrt" checked></div>
+        <div class="field"><label data-i18n="batch.skipExisting">跳过已有工程</label><input type="checkbox" id="batchSkipExisting"></div>
+      </div>
+      <div class="row">
+        <button id="batchAdd" class="sm" data-i18n="batch.add">添加视频…</button>
+        <button id="batchClear" class="sm" data-i18n="batch.clear">清空列表</button>
+        <span class="hint" id="batchSummary"></span>
+      </div>
+      <div class="hint" data-i18n="batch.hint">按顺序逐个识别，请保持窗口打开；每个视频完成后会自动保存工程，并可导出同名 SRT（已有工程会先进入历史版本）。</div>
+      <div id="batchList" class="batch-list"></div>
+    </div>
+    <div class="foot">
+      <button id="batchCancel" data-i18n="batch.close">关闭</button>
+      <button id="batchStop" data-i18n="batch.stop" style="display:none">停止队列</button>
+      <button id="batchStart" class="primary" data-i18n="batch.start">开始队列</button>
     </div>
   </div>
 </div>

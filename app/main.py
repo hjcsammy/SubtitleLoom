@@ -185,6 +185,23 @@ class Bridge:
         )
         return res[0] if res else ""
 
+    def open_batch_videos(self):
+        import webview
+
+        res = self._window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            allow_multiple=True,
+            file_types=(
+                "媒体文件 (*.mp4;*.mkv;*.mov;*.avi;*.flv;*.wmv;*.ts;*.m4v;*.webm;*.mp3;*.wav;*.m4a)",
+                "所有文件 (*.*)",
+            ),
+        )
+        if not res:
+            return []
+        if isinstance(res, str):
+            return [res]
+        return list(res)
+
     def save_as(self, ext="srt", name="", directory=""):
         import webview
 

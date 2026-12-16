@@ -458,6 +458,94 @@ function qcAutoFix() {
   toast(t('qc.fixed'));
 }
 
+/* ------------------------------------------------------------ smart wrap */
+
+const WRAP_CLOSE_CHARS = '，。；：！？、,.!?;:…）】》」』”’)]}>.%';
+const WRAP_OPEN_CHARS = '（【《「『“‘([{<';
+const WRAP_PUNCT = '，。；：！？、,.!?;:';
+
+function _wrapBreakAllowed(left, right) {
+  if (WRAP_CLOSE_CHARS.includes(right)) return false;
+  if (WRAP_OPEN_CHARS.includes(left)) return false;
+  if (/\s/.test(left) || /\s/.test(right)) return true;
+  if (/[A-Za-z0-9_'\u2019]/.test(left) && /[A-Za-z0-9_'\u2019]/.test(right)) return false;
+  return true;
+}
+
+function smartWrapLine(line, maxWidth = QC.lineWidth) {
+  if (!line) return line;
+  let rest = line;
+  const out = [];
+  let guard = 0;
+  while (qcDisplayWidth(rest) > maxWidth + 0.001 && guard++ < 30) {
+    const chars = Array.from(rest);
+    const prefix = [0];
+    for (const ch of chars) prefix.push(prefix[prefix.length - 1] + qcDisplayWidth(ch));
+    const total = prefix[chars.length];
+    const target = total / Math.ceil(total / maxWidth);
+    let best = -1;
+    let bestScore = Infinity;
+    for (let i = 1; i < chars.length; i++) {
+      if (!_wrapBreakAllowed(chars[i - 1], chars[i])) continue;
+      const w = prefix[i];
+      if (w > maxWidth + 0.001) continue;
+      const score = Math.abs(w - target) - (WRAP_PUNCT.includes(chars[i - 1]) ? 3 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    if (best <= 0) break;
+    const head = chars.slice(0, best).join('').replace(/\s+$/, '');
+    if (!head) break;
+    out.push(head);
+    rest = chars.slice(best).join('').replace(/^\s+/, '');
+    if (!rest) break;
+  }
+  out.push(rest);
+  return out.join('\n');
+}
+
+function smartWrapText(text) {
+  return String(text || '').split('\n').map(line => smartWrapLine(line, QC.lineWidth)).join('\n');
+}
+
+function applySmartWrap() {
+  if (!S.cues.length) { toast(t('toast.needCues'), 'err'); return; }
+  const indices = S.sel.size
+    ? [...S.sel].filter(i => S.cues[i]).sort((a, b) => a - b)
+    : S.cues.map((_, i) => i);
+  const plans = [];
+  for (const i of indices) {
+    const cue = S.cues[i];
+    const oldText = cue.text || '';
+    const oldText2 = cue.text2 || '';
+    const newText = smartWrapText(oldText);
+    const newText2 = oldText2 ? smartWrapText(oldText2) : '';
+    const textChanged = newText !== oldText;
+    const text2Changed = !!oldText2 && newText2 !== oldText2;
+    if (textChanged || text2Changed) {
+      plans.push({ cue, newText, newText2, textChanged, hasText2: !!oldText2 });
+    }
+  }
+  if (!plans.length) { toast(t('toast.wrapNoChange')); return; }
+  snapshot();
+  for (const p of plans) {
+    if (p.textChanged) {
+      p.cue.text = p.newText;
+      p.cue.edited = true;
+    }
+    if (p.hasText2) {
+      if (p.newText2) p.cue.text2 = p.newText2;
+      else delete p.cue.text2;
+    }
+  }
+  renderCues(); stats(); markDirty();
+  const msg = t('toast.wrapped', null, { n: plans.length });
+  toast(msg, 'ok');
+  setStatus(msg);
+}
+
 /* ------------------------------------------------------------ undo / dirty */
 
 function snapshot() {
@@ -1082,6 +1170,12 @@ function jobLog(line) {
 
 function startJob(endpoint, payload, opts = {}) {
   return new Promise(async (resolve, reject) => {
+    if (BATCH.running) {
+      const msg = t('toast.batchBusy');
+      toast(msg, 'err');
+      reject(new Error(msg));
+      return;
+    }
     const r = await api(endpoint, payload);
     if (!r.ok || !r.job) {
       toast(r.error || t('toast.jobStartFailed'), 'err');
@@ -1136,6 +1230,7 @@ async function cancelJob() {
 /* --------------------------------------------------------------------- ASR */
 
 async function doTranscribe() {
+  if (BATCH.running) { toast(t('toast.batchBusy'), 'err'); return; }
   if (!S.path) { toast(t('toast.needVideo'), 'err'); return; }
   const model = $('#selModel').value;
   const installedList = S.models.filter(m => m.installed);
@@ -1195,6 +1290,7 @@ function updatePartialUI() {
 }
 
 async function resumeRecognition() {
+  if (BATCH.running) { toast(t('toast.batchBusy'), 'err'); return; }
   if (!S.path || !S.partial || !S.cues.length) return;
   const model = $('#selModel').value;
   const installedList = S.models.filter(m => m.installed);
@@ -1412,6 +1508,428 @@ async function clearCache() {
     toast(t('toast.cacheCleared', null, { mb: ((r.freed || 0) / 1048576).toFixed(1) }), 'ok');
   } catch (e) {
     toast(t('toast.cacheClearFailed', null, { msg: e.message }), 'err');
+  }
+}
+
+/* ------------------------------------------------------------- batch queue */
+
+const BATCH = {
+  items: [],
+  running: false,
+  stopRequested: false,
+  currentJobId: null,
+  currentES: null,
+  opts: null,
+  seq: 0,
+};
+let batchRenderTimer = null;
+
+function batchStatusText(item) {
+  const n = item.cuesCount || (item.cues ? item.cues.length : 0) || 0;
+  if (item.status === 'running') return `${t('batch.status.running')} ${Math.round((item.progress || 0) * 100)}%`;
+  if (item.status === 'done') return `${t('batch.status.done')} · ${t('batch.cueCount', null, { n })}`;
+  if (item.status === 'partial') return `${t('batch.status.partial')} · ${t('batch.cueCount', null, { n })}`;
+  if (item.status === 'error') return t('batch.status.error');
+  if (item.status === 'skipped') return t('batch.status.skipped');
+  return t('batch.status.pending');
+}
+
+function scheduleBatchRender() {
+  if (batchRenderTimer) return;
+  batchRenderTimer = setTimeout(() => {
+    batchRenderTimer = null;
+    renderBatchList();
+  }, 120);
+}
+
+function renderBatchControls() {
+  const mSel = $('#batchModel');
+  const lSel = $('#batchLang');
+  if (!mSel || !lSel) return;
+  const prevModel = mSel.value;
+  const prevLang = lSel.value;
+  mSel.innerHTML = $('#selModel').innerHTML;
+  lSel.innerHTML = $('#selLang').innerHTML;
+  if (prevModel && [...mSel.options].some(o => o.value === prevModel && !o.disabled)) mSel.value = prevModel;
+  else mSel.value = $('#selModel').value;
+  if (prevLang && [...lSel.options].some(o => o.value === prevLang)) lSel.value = prevLang;
+  else lSel.value = $('#selLang').value;
+}
+
+function renderBatchControlsState() {
+  const running = BATCH.running;
+  for (const id of ['batchModel', 'batchLang', 'batchExportSrt', 'batchSkipExisting', 'batchAdd', 'batchClear']) {
+    const el = $('#' + id);
+    if (el) el.disabled = running;
+  }
+  const start = $('#batchStart');
+  const stop = $('#batchStop');
+  if (start) {
+    start.style.display = running ? 'none' : '';
+    start.disabled = !BATCH.items.some(x => x.status === 'pending');
+  }
+  if (stop) {
+    stop.style.display = running ? '' : 'none';
+    stop.disabled = !running || BATCH.stopRequested;
+  }
+  const btn = $('#btnBatch');
+  if (btn) btn.classList.toggle('busy', running);
+}
+
+function renderBatchList() {
+  const box = $('#batchList');
+  if (!box) return;
+  const items = BATCH.items;
+  const pending = items.filter(x => x.status === 'pending' || x.status === 'running').length;
+  const done = items.filter(x => x.status === 'done').length;
+  const failed = items.filter(x => x.status === 'error' || x.status === 'partial').length;
+  const skipped = items.filter(x => x.status === 'skipped').length;
+  const summary = $('#batchSummary');
+  if (summary) summary.textContent = t('batch.summary', null, { total: items.length, done, pending, failed, skipped });
+  renderBatchControlsState();
+  box.textContent = '';
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hint batch-empty';
+    empty.textContent = t('batch.empty');
+    box.appendChild(empty);
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'batch-item ' + item.status;
+    const main = document.createElement('div');
+    main.className = 'batch-main';
+    const head = document.createElement('div');
+    head.className = 'batch-head';
+    const name = document.createElement('span');
+    name.className = 'batch-name';
+    name.textContent = item.name;
+    name.title = item.path;
+    const state = document.createElement('span');
+    state.className = 'batch-state';
+    state.textContent = batchStatusText(item);
+    head.append(name, state);
+    const pathEl = document.createElement('div');
+    pathEl.className = 'batch-path';
+    pathEl.textContent = item.path;
+    pathEl.title = item.path;
+    const bar = document.createElement('div');
+    bar.className = 'progress';
+    const fill = document.createElement('div');
+    fill.style.width = `${Math.max(0, Math.min(100, Math.round((item.progress || 0) * 100)))}%`;
+    bar.appendChild(fill);
+    main.append(head, pathEl, bar);
+    if (item.message) {
+      const msg = document.createElement('div');
+      msg.className = 'batch-msg';
+      msg.textContent = item.message;
+      msg.title = item.message;
+      main.appendChild(msg);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'batch-actions';
+    if (!BATCH.running) {
+      if (item.status === 'error') {
+        const retry = document.createElement('button');
+        retry.className = 'sm';
+        retry.textContent = t('batch.retry');
+        retry.addEventListener('click', () => {
+          if (BATCH.running) return;
+          item.status = 'pending';
+          item.progress = 0;
+          item.message = '';
+          item.cues = [];
+          item.cuesCount = 0;
+          item.output = '';
+          renderBatchList();
+        });
+        actions.appendChild(retry);
+      }
+      if (item.status === 'done' || item.status === 'partial') {
+        const open = document.createElement('button');
+        open.className = 'sm';
+        open.textContent = t('batch.open');
+        open.addEventListener('click', () => {
+          if (BATCH.running) return;
+          closeModal($('#mBatch'));
+          openVideo(item.path);
+        });
+        actions.appendChild(open);
+      }
+      if (item.status !== 'running') {
+        const del = document.createElement('button');
+        del.className = 'sm';
+        del.textContent = t('batch.remove');
+        del.addEventListener('click', () => {
+          if (BATCH.running) return;
+          BATCH.items = BATCH.items.filter(x => x !== item);
+          renderBatchList();
+        });
+        actions.appendChild(del);
+      }
+    }
+    row.append(main, actions);
+    frag.appendChild(row);
+  }
+  box.appendChild(frag);
+}
+
+function openBatch() {
+  renderBatchControls();
+  renderBatchList();
+  openModal($('#mBatch'));
+}
+
+function addBatchPaths(paths) {
+  if (BATCH.running) return;
+  if (!Array.isArray(paths)) paths = paths ? [paths] : [];
+  let added = 0;
+  for (const raw of paths) {
+    const p = String(raw || '').trim();
+    if (!p) continue;
+    if (BATCH.items.some(x => x.path.toLowerCase() === p.toLowerCase())) continue;
+    BATCH.items.push({
+      id: ++BATCH.seq,
+      path: p,
+      name: p.split(/[\\/]/).pop(),
+      status: 'pending',
+      progress: 0,
+      message: '',
+      cues: [],
+      cuesCount: 0,
+      output: '',
+    });
+    added++;
+  }
+  if (added) scheduleBatchRender();
+  else if (paths.length) toast(t('toast.batchNothingAdded'));
+}
+
+async function batchAddFiles() {
+  if (BATCH.running) return;
+  let paths = [];
+  try {
+    if (window.pywebview?.api?.open_batch_videos) {
+      paths = await window.pywebview.api.open_batch_videos();
+    } else {
+      const r = await api('/api/dialog', { kind: 'open_batch' });
+      paths = r.paths || (r.path ? [r.path] : []);
+    }
+  } catch (e) {
+    toast(t('toast.batchAddFailed', null, { msg: e.message }), 'err');
+    return;
+  }
+  addBatchPaths(paths);
+}
+
+function batchClear() {
+  if (BATCH.running) return;
+  BATCH.items = [];
+  renderBatchList();
+}
+
+async function stopBatchQueue() {
+  if (!BATCH.running) return;
+  BATCH.stopRequested = true;
+  const active = BATCH.items.find(x => x.status === 'running');
+  if (active) active.message = t('batch.stopping');
+  renderBatchControlsState();
+  scheduleBatchRender();
+  if (BATCH.currentJobId) {
+    try { await api(`/api/jobs/${BATCH.currentJobId}/cancel`, {}); } catch (e) {}
+  }
+}
+
+function runBatchTranscribe(item, opts) {
+  return new Promise(async (resolve, reject) => {
+    let started;
+    try {
+      started = await api('/api/jobs/transcribe', {
+        path: item.path, model: opts.model, language: opts.language,
+      });
+    } catch (e) {
+      reject(e);
+      return;
+    }
+    if (!started.ok || !started.job) {
+      reject(new Error(started.error || t('toast.jobStartFailed')));
+      return;
+    }
+    BATCH.currentJobId = started.job;
+    if (BATCH.stopRequested) {
+      try { await api(`/api/jobs/${started.job}/cancel`, {}); } catch (e) {}
+    }
+    const es = new EventSource(`/api/jobs/${started.job}/stream`);
+    BATCH.currentES = es;
+    let finished = false;
+    es.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'progress') {
+        item.progress = Number(m.value) || 0;
+        item.message = m.text || '';
+        scheduleBatchRender();
+      } else if (m.type === 'segment') {
+        if (m.cue) item.cues.push(m.cue);
+      } else if (m.type === 'done') {
+        finished = true;
+        try { es.close(); } catch (e) {}
+        BATCH.currentES = null;
+        resolve(m.data || {});
+      } else if (m.type === 'error') {
+        finished = true;
+        try { es.close(); } catch (e) {}
+        BATCH.currentES = null;
+        reject(new Error(m.message || t('toast.jobStartFailed')));
+      }
+    };
+    es.onerror = () => {
+      if (!finished) {
+        finished = true;
+        try { es.close(); } catch (e) {}
+        BATCH.currentES = null;
+        reject(new Error(t('toast.connectionLost')));
+      }
+    };
+  });
+}
+
+async function processBatchItem(item, opts) {
+  item.status = 'running';
+  item.progress = 0;
+  item.message = '';
+  item.cues = [];
+  item.cuesCount = 0;
+  item.output = '';
+  scheduleBatchRender();
+  let stage = 'transcribe';
+  try {
+    if (opts.skipExisting) {
+      const p = await api('/api/project/load?path=' + encodeURIComponent(item.path));
+      if (p.ok && p.project && (p.project.cues || []).length) {
+        item.status = 'skipped';
+        item.progress = 1;
+        item.message = t('batch.skippedExisting');
+        return;
+      }
+    }
+    const data = await runBatchTranscribe(item, opts);
+    const cues = Array.isArray(data.cues) ? data.cues : item.cues;
+    item.cues = cues;
+    stage = 'save';
+    const save = await api('/api/project/save', {
+      path: item.path,
+      project: {
+        cues,
+        savedAt: Date.now(),
+        model: opts.model,
+        language: opts.language,
+        info: data.media || null,
+        partial: false,
+      },
+    });
+    if (!save.ok) throw new Error(save.error || t('batch.saveFailed'));
+    item.cuesCount = cues.length;
+    stage = 'export';
+    let warning = '';
+    if (opts.exportSrt) {
+      const out = item.path.replace(/\.[^\\/.]+$/, '') + '.srt';
+      try {
+        const exp = await api('/api/export', { cues, format: 'srt', path: out, options: { bilingual: false } });
+        if (!exp.ok) warning = t('batch.exportWarn', null, { msg: exp.error || '' });
+        else item.output = exp.path || out;
+      } catch (e) {
+        warning = t('batch.exportWarn', null, { msg: e.message });
+      }
+    }
+    item.status = 'done';
+    item.progress = 1;
+    item.message = warning;
+  } catch (e) {
+    const savePartial = async () => {
+      if (!item.cues.length) return;
+      try {
+        await api('/api/project/save', {
+          path: item.path,
+          project: {
+            cues: item.cues,
+            savedAt: Date.now(),
+            model: opts.model,
+            language: opts.language,
+            info: null,
+            partial: true,
+          },
+        });
+      } catch (err) {}
+    };
+    if (BATCH.stopRequested && stage === 'transcribe') {
+      if (item.cues.length) {
+        item.status = 'partial';
+        item.message = t('batch.stopped');
+        await savePartial();
+      } else {
+        item.status = 'pending';
+        item.message = t('batch.stopped');
+        item.progress = 0;
+      }
+    } else if (stage === 'transcribe' && item.cues.length) {
+      item.status = 'partial';
+      item.message = e.message || '';
+      await savePartial();
+    } else {
+      item.status = 'error';
+      item.message = e.message || t('batch.status.error');
+    }
+  } finally {
+    BATCH.currentJobId = null;
+    BATCH.currentES = null;
+    scheduleBatchRender();
+  }
+}
+
+async function startBatchQueue() {
+  if (BATCH.running) return;
+  if (S.job) { toast(t('toast.jobBusy'), 'err'); return; }
+  const pending = BATCH.items.filter(x => x.status === 'pending');
+  if (!pending.length) { toast(t('toast.batchNothing')); return; }
+  const model = $('#batchModel').value;
+  if (!model) { toast(t('toast.needModel'), 'err'); return; }
+  const installed = (S.models.find(m => m.id === model) || {}).installed;
+  if (!installed) { toast(t('toast.modelNotDownloaded'), 'err'); return; }
+  const opts = {
+    model,
+    language: $('#batchLang').value,
+    exportSrt: $('#batchExportSrt').checked,
+    skipExisting: $('#batchSkipExisting').checked,
+  };
+  BATCH.running = true;
+  BATCH.stopRequested = false;
+  BATCH.opts = opts;
+  renderBatchList();
+  try {
+    for (const item of BATCH.items) {
+      if (BATCH.stopRequested) break;
+      if (item.status !== 'pending') continue;
+      await processBatchItem(item, opts);
+    }
+  } finally {
+    const stoppedIncomplete = BATCH.stopRequested
+      && BATCH.items.some(x => x.status === 'pending' || x.status === 'partial');
+    if (BATCH.currentES) { try { BATCH.currentES.close(); } catch (e) {} }
+    BATCH.currentJobId = null;
+    BATCH.currentES = null;
+    BATCH.running = false;
+    BATCH.stopRequested = false;
+    renderBatchList();
+    if (stoppedIncomplete) {
+      toast(t('toast.batchStopped'), '');
+    } else {
+      const done = BATCH.items.filter(x => x.status === 'done').length;
+      const failed = BATCH.items.filter(x => x.status === 'error' || x.status === 'partial').length;
+      toast(t('toast.batchFinished', null, { done, failed }), failed ? '' : 'ok');
+    }
   }
 }
 
@@ -2135,6 +2653,14 @@ function bindUI() {
 
   $('#btnExport').addEventListener('click', openExport);
   $('#btnFind').addEventListener('click', openFind);
+  $('#btnWrap').addEventListener('click', applySmartWrap);
+  $('#btnBatch').addEventListener('click', openBatch);
+  $('#batchCancel').addEventListener('click', () => closeModal($('#mBatch')));
+  $('#batchAdd').addEventListener('click', batchAddFiles);
+  $('#batchClear').addEventListener('click', batchClear);
+  $('#batchStart').addEventListener('click', startBatchQueue);
+  $('#batchStop').addEventListener('click', stopBatchQueue);
+  $('#mBatch').addEventListener('click', e => { if (e.target.id === 'mBatch') closeModal($('#mBatch')); });
   $('#findCancel').addEventListener('click', () => closeModal($('#mFind')));
   $('#findGo').addEventListener('click', applyFindReplace);
   $('#mFind').addEventListener('click', e => { if (e.target.id === 'mFind') closeModal($('#mFind')); });

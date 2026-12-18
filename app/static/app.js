@@ -338,6 +338,7 @@ function applyFindReplace() {
       else {
         item.cue[f] = item.edits[f];
         if (f === 'text') item.cue.edited = true;
+        if (f === 'text' || f === 'text2') item.cue.locked = true;
       }
     }
   }
@@ -742,6 +743,13 @@ function cueRow(c, i) {
   const txt = document.createElement('div');
   txt.className = 'txt';
   txt.dataset.i = i;
+  if (c.locked) {
+    const lock = document.createElement('span');
+    lock.className = 'lockMark';
+    lock.textContent = '🔒 ';
+    lock.title = t('cue.tipLocked');
+    txt.appendChild(lock);
+  }
   if (c.edited) { const dot = document.createElement('span'); dot.textContent = '✎ '; dot.style.color = '#6f8fb8'; dot.style.fontSize = '11px'; txt.appendChild(dot); }
   const t1 = document.createElement('span');
   t1.className = 't1';
@@ -765,6 +773,8 @@ function cueRow(c, i) {
   const acts = document.createElement('div');
   acts.className = 'acts';
   acts.append(
+    miniBtn('✎', t('cue.edit'), () => startEdit(i, t1, 'text')),
+    miniBtn(c.locked ? '🔒' : '🔓', c.locked ? t('cue.unlock') : t('cue.lock'), () => toggleCueLock(i)),
     miniBtn('▶', t('cue.tipListen'), () => playCue(i)),
     miniBtn('↻', t('cue.retranscribe'), () => redoCue(i)),
     miniBtn('✂', t('cue.splitHere'), () => splitCue(i)),
@@ -782,6 +792,17 @@ function miniBtn(label, title, fn) {
   b.title = title;
   b.addEventListener('click', e => { e.stopPropagation(); fn(); });
   return b;
+}
+
+/** Toggle the "manual edit" lock: batch AI (all / selected) skips locked cues. */
+function toggleCueLock(i) {
+  const c = S.cues[i];
+  if (!c) return;
+  snapshot();
+  if (c.locked) delete c.locked; else c.locked = true;
+  markDirty();
+  renderCues();
+  setStatus(t(c.locked ? 'status.cueLocked' : 'status.cueUnlocked', null, { n: i + 1 }));
 }
 
 function selectCue(i, seek = true) {
@@ -1527,11 +1548,12 @@ function startEdit(i, txtEl, field = 'text') {
           snapshot();
           c.text = newText;
           c.edited = true;
+          c.locked = true;
           markDirty();
         }
       } else {
         snapshot();
-        if (newText) c.text2 = newText; else delete c.text2;
+        if (newText) { c.text2 = newText; c.locked = true; } else delete c.text2;
         markDirty();
       }
     }
@@ -1656,6 +1678,7 @@ function mergeSelected() {
     text: group.map(c => c.text).join(''),
     conf: Math.min(...group.map(c => c.conf ?? -1)),
     edited: true,
+    locked: true,
   };
   S.cues.splice(first, last - first + 1, merged);
   S.sel.clear();
@@ -2581,6 +2604,7 @@ async function redoCue(i) {
       snapshot();
       S.cues[i].text = data.text;
       S.cues[i].edited = true;
+      delete S.cues[i].locked;
       if (data.cues && data.cues.length) S.cues[i].conf = Math.min(...data.cues.map(x => x.conf));
       renderCues(); markDirty();
       toast(t('toast.redoReplaced'), 'ok');
@@ -2803,10 +2827,15 @@ function openSettingsTab(tab) {
   if (tab === 'caption') requestAnimationFrame(updateStylePreview);
 }
 
-/** Run polish/translate over an explicit list of cue indexes and write the result back. */
-async function runAI(idxs, { mode = 'polish', write = 'text', target = 'English', title = '' } = {}) {
-  const subset = idxs.map(i => S.cues[i]).filter(Boolean);
-  if (!subset.length) throw new Error(t('toast.aiNoCues'));
+/** Run polish/translate over an explicit list of cue indexes and write the result back.
+ *  Locked cues are skipped unless `force` is set (explicit single-cue run). */
+async function runAI(idxs, { mode = 'polish', write = 'text', target = 'English', title = '', force = false } = {}) {
+  const all = idxs.filter(i => S.cues[i]);
+  if (!all.length) throw new Error(t('toast.aiNoCues'));
+  const run = force ? all : all.filter(i => !S.cues[i].locked);
+  const skipped = all.length - run.length;
+  if (!run.length) return { changed: 0, skipped };
+  const subset = run.map(i => S.cues[i]);
   const data = await startJob('/api/jobs/ai', {
     cues: subset, mode, target_lang: target, start: 0, end: subset.length, ai: S.cfg.ai,
   }, { title: title || t(mode === 'translate' ? 'ai.job.translate' : 'ai.job.polish') });
@@ -2814,7 +2843,7 @@ async function runAI(idxs, { mode = 'polish', write = 'text', target = 'English'
   snapshot();
   let changed = 0;
   for (const [k, v] of Object.entries(items)) {
-    const cue = S.cues[idxs[Number(k)]];
+    const cue = S.cues[run[Number(k)]];
     if (!cue || !v) continue;
     if (write === 'text2') {
       if (cue.text2 === v) continue;
@@ -2827,7 +2856,7 @@ async function runAI(idxs, { mode = 'polish', write = 'text', target = 'English'
     changed++;
   }
   renderCues(); stats(); markDirty();
-  return changed;
+  return { changed, skipped };
 }
 
 async function doAI() {
@@ -2846,8 +2875,15 @@ async function doAI() {
   }
   closeModal($('#mAI'));
   try {
-    const n = await runAI(idxs, { mode, write, target: $('#aiTarget').value });
-    toast(t('toast.aiUpdated', null, { n }), 'ok');
+    const { changed: n, skipped } = await runAI(idxs, {
+      mode, write, target: $('#aiTarget').value, force: scope === 'cur',
+    });
+    let msg;
+    if (n && skipped) msg = t('toast.aiUpdatedSkipped', null, { n, m: skipped });
+    else if (n) msg = t('toast.aiUpdated', null, { n });
+    else if (skipped) msg = t('toast.aiSkipped', null, { m: skipped });
+    else msg = t('toast.aiUpdated', null, { n: 0 });
+    toast(msg, n ? 'ok' : '');
   } catch (e) {
     toast(t('toast.aiFailed', null, { msg: e.message }), 'err');
   }
@@ -2863,15 +2899,34 @@ async function quickPolish() {
   }
   const sel = [...S.sel].sort((a, b) => a - b);
   const idxs = sel.length ? sel : S.cues.map((c, i) => i);
-  const scope = sel.length ? t('toast.scopeSelected', null, { n: idxs.length })
-    : t('toast.scopeAll', null, { n: idxs.length });
+  const eligible = idxs.filter(i => !S.cues[i].locked);
+  const skipped = idxs.length - eligible.length;
+  if (!eligible.length) { toast(t('toast.aiAllLocked'), 'err'); return; }
+  const scope = sel.length ? t('toast.scopeSelected', null, { n: eligible.length })
+    : t('toast.scopeAll', null, { n: eligible.length });
   const ok = await askConfirm(t('toast.aiConfirmTitle'),
-    t('toast.aiConfirm', null, { scope }));
+    t(skipped ? 'toast.aiConfirmSkipped' : 'toast.aiConfirm', null, { scope, m: skipped }));
   if (!ok) return;
   try {
-    const n = await runAI(idxs, { mode: 'polish', title: `${t('ai.job.polish')} ${idxs.length}` });
-    toast(n ? t('toast.aiPolished', null, { n }) : t('toast.aiNoChange'), n ? 'ok' : '');
-    setStatus(n ? t('toast.aiPolishStatus', null, { n }) : t('toast.aiPolishStatusNoop'));
+    const { changed: n } = await runAI(eligible, {
+      mode: 'polish', title: `${t('ai.job.polish')} ${eligible.length}`,
+    });
+    let msg, statusMsg;
+    if (n && skipped) {
+      msg = t('toast.aiPolishedSkipped', null, { n, m: skipped });
+      statusMsg = t('toast.aiPolishStatusSkipped', null, { n, m: skipped });
+    } else if (n) {
+      msg = t('toast.aiPolished', null, { n });
+      statusMsg = t('toast.aiPolishStatus', null, { n });
+    } else if (skipped) {
+      msg = t('toast.aiSkipped', null, { m: skipped });
+      statusMsg = t('toast.aiPolishStatusNoopSkipped', null, { m: skipped });
+    } else {
+      msg = t('toast.aiNoChange');
+      statusMsg = t('toast.aiPolishStatusNoop');
+    }
+    toast(msg, n ? 'ok' : '');
+    setStatus(statusMsg);
   } catch (e) {
     toast(t('toast.aiPolishFailed', null, { msg: e.message }), 'err');
     setStatus(t('toast.aiPolishFailedStatus'));

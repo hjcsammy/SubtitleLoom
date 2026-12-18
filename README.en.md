@@ -119,7 +119,7 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 
 - **Waveform timeline**: click to seek, drag a cue to move it, drag its edges to trim, scroll to zoom / drag empty space to pan / **Fit** shows the whole video
 - **Subtitle QC**: too short / fast / long line / overlap / missing translation / low confidence, with per-cue jump and one-click fixes for overlaps and short cues
-- Original and translation lines are independently editable (double-click either); ASS/SSA import and ASS styled export are supported
+- Original and translation lines are independently editable (double-click either), and the **✎** row button edits the original text; manually edited or merged cues get a **🔒** automatically and are skipped by batch AI polish / translate (use the row's 🔒 / 🔓 button to unlock or lock manually; the single-cue “Current cue only” AI action still processes locked cues, and re-recognizing clears the lock). ASS/SSA import and ASS styled export are supported
 - **Find & replace**: all / selected / current, original / translation, case sensitive, regex (`$1` groups); Ctrl+H
 - **Smart wrap**: wraps long lines by display width without changing timing; selected cues only if any are checked, otherwise all
 - **Resume recognition**: progress is saved during transcription; after cancelling or an interruption, reopen the video and click **Resume** to process the rest
@@ -146,7 +146,7 @@ The release zip only contains `SubtitleLoom.exe`, `_internal\` and `README.txt` 
 
 | Feature | Notes |
 |---|---|
-| Proofread | Fix homophones and punctuation in one click; selection or all cues; undoable |
+| Proofread | Fix homophones and punctuation in one click; selection or all cues; undoable; cues marked 🔒 are skipped in batch runs |
 | Translate | EN / JA / KO / Traditional Chinese into the second line for bilingual subtitles |
 | Paragraph draft | Drops fillers, groups into paragraphs, exports a readable script |
 | Endpoint tools | Fetch model list, reveal the key to check it, connection test with the real URL and server message |
